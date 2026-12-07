@@ -1,0 +1,536 @@
+/**
+ * @module layers/ucdpColombia/model
+ * @description Pure domain and presentation model for the UCDP Colombia
+ * historical armed conflict layer: violence-type taxonomy, temporal indexing,
+ * Month/Year filtering, synchronized bar-chart series, hover summary and
+ * full technical record mapping.
+ *
+ * Pure: no DOM, Cesium or Vue imports.
+ */
+
+import { englishText } from '../../i18n/marker.js';
+export {
+  COLOMBIA_GEO_BOUNDS,
+  REQUIRED_UCDP_COLUMNS,
+  normalizeUcdpColombiaCsv,
+  parseCsvRows,
+} from './records.js';
+
+export const UCDP_COLOMBIA_LAYER_ID = 'ucdp-colombia';
+export const UCDP_COLOMBIA_OVERLAY_SOURCE_ID = 'ucdp-colombia';
+export const UCDP_COLOMBIA_HOVER_SOURCE_ID = 'ucdp-colombia-hover';
+export const UCDP_COLOMBIA_PICK_PREFIX = 'ucdp-colombia:';
+
+export const UCDP_TIME_MODES = Object.freeze(['month', 'year']);
+export const UCDP_CHART_METRICS = Object.freeze(['events', 'fatalities']);
+export const UCDP_ALL_VIOLENCE_TYPES = Object.freeze([1, 2, 3]);
+
+/**
+ * UCDP GED `type_of_violence` taxonomy:
+ *  - 1: State-based armed conflict (crossed blades, vermilion)
+ *  - 2: Non-state armed conflict (opposing arrows, amber)
+ *  - 3: One-sided violence against civilians (alert triangle, violet)
+ *
+ * Each type has both a distinct hue and a distinct 16x16 SVG silhouette so the
+ * map remains readable under colour-vision deficiency.
+ */
+export const UCDP_VIOLENCE_TYPES = Object.freeze({
+  1: Object.freeze({
+    code: 1,
+    key: 'state-based',
+    label: 'State-based conflict',
+    shortLabel: 'State-based',
+    color: '#ff5a36',
+    rgba: Object.freeze([1, 90 / 255, 54 / 255, 1]),
+    icon: 'M3 13 L12.5 3.5 M9 3.5 H12.5 V7 M13 13 L3.5 3.5 M7 3.5 H3.5 V7',
+    solid: false,
+  }),
+  2: Object.freeze({
+    code: 2,
+    key: 'non-state',
+    label: 'Non-state conflict',
+    shortLabel: 'Non-state',
+    color: '#ffb800',
+    rgba: Object.freeze([1, 184 / 255, 0, 1]),
+    icon: 'M2 5.5 H12 M9.5 3 L12.5 5.5 L9.5 8 M14 10.5 H4 M6.5 8 L3.5 10.5 L6.5 13',
+    solid: false,
+  }),
+  3: Object.freeze({
+    code: 3,
+    key: 'one-sided',
+    label: 'One-sided violence',
+    shortLabel: 'One-sided',
+    color: '#c06cff',
+    rgba: Object.freeze([192 / 255, 108 / 255, 1, 1]),
+    icon: 'M8 2.2 L14.4 13.4 H1.6 Z M8 6 V9.4 M8 11.4 V11.9',
+    solid: false,
+  }),
+});
+
+/** Short English month codes (`1..12`), localized at the UI boundary. */
+export const MONTH_SHORT_LABELS = Object.freeze([
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+]);
+
+/** Return taxonomy metadata for a UCDP `type_of_violence` code. */
+export function violenceTypeInfo(typeOfViolence) {
+  return UCDP_VIOLENCE_TYPES[Number(typeOfViolence)] || UCDP_VIOLENCE_TYPES[1];
+}
+
+/** Build a `YYYY-MM` key from numeric year and 1-based month. */
+export function yearMonthKey(year, month) {
+  return `${year}-${String(month).padStart(2, '0')}`;
+}
+
+/**
+ * Index normalized events once in O(N) for fast Month/Year slicing and bar
+ * chart aggregation.
+ * @param {Array<object>} events
+ */
+export function buildTemporalIndex(events = []) {
+  const byYear = new Map();
+  const byYearMonth = new Map();
+  const departmentSet = new Set();
+  let minYear = Infinity;
+  let maxYear = -Infinity;
+  let totalFatalities = 0;
+
+  for (let i = 0; i < events.length; i += 1) {
+    const event = events[i];
+    const { year, ym, adm1, best } = event;
+    if (year < minYear) minYear = year;
+    if (year > maxYear) maxYear = year;
+    totalFatalities += best || 0;
+    if (adm1) departmentSet.add(adm1);
+
+    let yearList = byYear.get(year);
+    if (!yearList) {
+      yearList = [];
+      byYear.set(year, yearList);
+    }
+    yearList.push(event);
+
+    let ymList = byYearMonth.get(ym);
+    if (!ymList) {
+      ymList = [];
+      byYearMonth.set(ym, ymList);
+    }
+    ymList.push(event);
+  }
+
+  const years = [];
+  if (Number.isFinite(minYear) && Number.isFinite(maxYear)) {
+    for (let y = minYear; y <= maxYear; y += 1) years.push(y);
+  } else {
+    minYear = null;
+    maxYear = null;
+  }
+
+  const departments = [...departmentSet].sort((a, b) => a.localeCompare(b));
+
+  return {
+    events,
+    byYear,
+    byYearMonth,
+    years,
+    minYear,
+    maxYear,
+    departments,
+    totalEvents: events.length,
+    totalFatalities,
+  };
+}
+
+/** Return the latest month (1..12) with events in `year`, or 1 if empty. */
+function latestMonthInYear(index, year) {
+  const list = index?.byYear?.get(year);
+  if (!list?.length) return 1;
+  let maxMonth = 1;
+  for (let i = 0; i < list.length; i += 1) {
+    if (list[i].month > maxMonth) maxMonth = list[i].month;
+  }
+  return maxMonth;
+}
+
+function normalizeViolenceTypes(candidate) {
+  if (!Array.isArray(candidate)) return [...UCDP_ALL_VIOLENCE_TYPES];
+  const valid = [];
+  for (const item of candidate) {
+    const code = Number(item);
+    if (Object.hasOwn(UCDP_VIOLENCE_TYPES, code) && !valid.includes(code)) {
+      valid.push(code);
+    }
+  }
+  valid.sort((a, b) => a - b);
+  return valid.length ? valid : [...UCDP_ALL_VIOLENCE_TYPES];
+}
+
+/**
+ * Normalize layer parameters (time mode, year, month, bar-chart metric and
+ * attribute filters) against the loaded temporal index.
+ * @param {object} [next]
+ * @param {ReturnType<typeof buildTemporalIndex>|null} [index]
+ * @param {object} [previous]
+ */
+export function normalizeUcdpParams(next = {}, index = null, previous = {}) {
+  const merged = { ...previous, ...next };
+  const mode = UCDP_TIME_MODES.includes(merged.mode) ? merged.mode : 'year';
+  const metric = UCDP_CHART_METRICS.includes(merged.metric)
+    ? merged.metric
+    : 'events';
+
+  const defaultYear = index?.maxYear ?? 2024;
+  let year = Number.isInteger(Number(merged.year))
+    ? Math.trunc(Number(merged.year))
+    : defaultYear;
+  if (index?.minYear !== null && index?.maxYear !== null && index) {
+    year = Math.min(index.maxYear, Math.max(index.minYear, year));
+  }
+
+  const rawMonth =
+    merged.month !== undefined && merged.month !== null
+      ? Number(merged.month)
+      : latestMonthInYear(index, year);
+  const month =
+    Number.isInteger(rawMonth) && rawMonth >= 1 && rawMonth <= 12
+      ? rawMonth
+      : 1;
+
+  const violenceTypes = normalizeViolenceTypes(merged.violenceTypes);
+  const department =
+    typeof merged.department === 'string' &&
+    merged.department !== 'all' &&
+    (!index || index.departments.includes(merged.department))
+      ? merged.department
+      : 'all';
+
+  const parsedMinFat = Number(merged.minFatalities);
+  const minFatalities =
+    Number.isFinite(parsedMinFat) && parsedMinFat > 0
+      ? Math.floor(parsedMinFat)
+      : 0;
+
+  return {
+    mode,
+    year,
+    month,
+    metric,
+    violenceTypes,
+    department,
+    minFatalities,
+  };
+}
+
+/** Whether a single event passes the non-temporal attribute filters. */
+export function passesAttributeFilters(event, params) {
+  if (!event) return false;
+  if (
+    params.violenceTypes?.length &&
+    !params.violenceTypes.includes(event.typeOfViolence)
+  ) {
+    return false;
+  }
+  if (
+    params.department &&
+    params.department !== 'all' &&
+    event.adm1 !== params.department
+  ) {
+    return false;
+  }
+  if (params.minFatalities > 0 && (event.best || 0) < params.minFatalities) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Filter events for the active period (`mode === 'month'` -> chosen month of
+ * `year`; `mode === 'year'` -> entire `year`) and active attribute filters.
+ * @param {ReturnType<typeof buildTemporalIndex>} index
+ * @param {ReturnType<typeof normalizeUcdpParams>} params
+ * @returns {Array<object>}
+ */
+export function filterEventsForPeriod(index, params) {
+  if (!index?.events?.length) return [];
+  const source =
+    params.mode === 'month'
+      ? index.byYearMonth.get(yearMonthKey(params.year, params.month)) || []
+      : index.byYear.get(params.year) || [];
+  if (!source.length) return [];
+  const out = [];
+  for (let i = 0; i < source.length; i += 1) {
+    if (passesAttributeFilters(source[i], params)) out.push(source[i]);
+  }
+  return out;
+}
+
+function summarizeBucket(list, params) {
+  let events = 0;
+  let fatalities = 0;
+  if (!list?.length) return { events, fatalities };
+  for (let i = 0; i < list.length; i += 1) {
+    const item = list[i];
+    if (!passesAttributeFilters(item, params)) continue;
+    events += 1;
+    fatalities += item.best || 0;
+  }
+  return { events, fatalities };
+}
+
+/**
+ * Build the synchronized bar-chart series for the floating timeline bar:
+ *  - Mode `'month'`: 12 buckets (Jan..Dec of `params.year`), highlighting `params.month`.
+ *  - Mode `'year'`: 1 bucket per year across the entire available history, highlighting `params.year`.
+ *
+ * Each bucket carries both `events` and `fatalities` (`best`) counts, plus
+ * `value` set to the active `params.metric` so the bar chart renders directly.
+ *
+ * @param {ReturnType<typeof buildTemporalIndex>} index
+ * @param {ReturnType<typeof normalizeUcdpParams>} params
+ */
+export function buildTimelineSeries(index, params) {
+  const metric = params.metric === 'fatalities' ? 'fatalities' : 'events';
+  const buckets = [];
+  let maxValue = 0;
+  let totalEvents = 0;
+  let totalFatalities = 0;
+
+  if (params.mode === 'month') {
+    for (let m = 1; m <= 12; m += 1) {
+      const key = yearMonthKey(params.year, m);
+      const { events, fatalities } = summarizeBucket(
+        index?.byYearMonth?.get(key),
+        params,
+      );
+      const value = metric === 'fatalities' ? fatalities : events;
+      if (value > maxValue) maxValue = value;
+      totalEvents += events;
+      totalFatalities += fatalities;
+      buckets.push({
+        key,
+        index: m - 1,
+        year: params.year,
+        month: m,
+        label: MONTH_SHORT_LABELS[m - 1],
+        events,
+        fatalities,
+        value,
+        active: m === params.month,
+      });
+    }
+    return {
+      mode: 'month',
+      metric,
+      year: params.year,
+      month: params.month,
+      activeIndex: params.month - 1,
+      buckets,
+      maxValue,
+      totalEvents,
+      totalFatalities,
+    };
+  }
+
+  const years = index?.years || [];
+  let activeIndex = -1;
+  for (let i = 0; i < years.length; i += 1) {
+    const y = years[i];
+    const { events, fatalities } = summarizeBucket(
+      index?.byYear?.get(y),
+      params,
+    );
+    const value = metric === 'fatalities' ? fatalities : events;
+    if (value > maxValue) maxValue = value;
+    totalEvents += events;
+    totalFatalities += fatalities;
+    const active = y === params.year;
+    if (active) activeIndex = i;
+    buckets.push({
+      key: String(y),
+      index: i,
+      year: y,
+      month: null,
+      label: String(y),
+      events,
+      fatalities,
+      value,
+      active,
+    });
+  }
+
+  return {
+    mode: 'year',
+    metric,
+    year: params.year,
+    month: params.month,
+    activeIndex,
+    buckets,
+    maxValue,
+    totalEvents,
+    totalFatalities,
+  };
+}
+
+/**
+ * Group events that share the exact same coordinate key (`lat,lon`).
+ * @param {Array<object>} events
+ * @returns {Map<string, Array<object>>}
+ */
+export function groupExactCoordinates(events = []) {
+  const groups = new Map();
+  for (let i = 0; i < events.length; i += 1) {
+    const event = events[i];
+    let list = groups.get(event.coordKey);
+    if (!list) {
+      list = [];
+      groups.set(event.coordKey, list);
+    }
+    list.push(event);
+  }
+  return groups;
+}
+
+/**
+ * Choose the dominant `type_of_violence` code (`1 | 2 | 3`) for a cluster's
+ * member events (by count, breaking ties by total `best` fatalities, then code).
+ * @param {Array<object>} members
+ * @returns {1|2|3}
+ */
+export function dominantViolenceType(members = []) {
+  const counts = { 1: 0, 2: 0, 3: 0 };
+  const deaths = { 1: 0, 2: 0, 3: 0 };
+  for (let i = 0; i < members.length; i += 1) {
+    const code = members[i]?.typeOfViolence;
+    if (Object.hasOwn(counts, code)) {
+      counts[code] += 1;
+      deaths[code] += members[i].best || 0;
+    }
+  }
+  let bestCode = 1;
+  for (const code of UCDP_ALL_VIOLENCE_TYPES) {
+    if (
+      counts[code] > counts[bestCode] ||
+      (counts[code] === counts[bestCode] && deaths[code] > deaths[bestCode])
+    ) {
+      bestCode = code;
+    }
+  }
+  return bestCode;
+}
+
+/** Build a readable event headline from location, actors or conflict name. */
+export function eventHeadline(event) {
+  const actors = [event?.sideA, event?.sideB].filter(Boolean).join(' vs. ');
+  if (event?.place && actors) return `${event.place} · ${actors}`;
+  return event?.place || actors || event?.conflictName || `UCDP #${event?.id}`;
+}
+
+/**
+ * Compact hover summary shown over solitary events via `overlayHost`.
+ * @param {object} event
+ * @param {{t?: (text: string, values?: object) => string}} [text]
+ * @returns {{title: string, details: string[], accent: string}}
+ */
+export function describeHoverSummary(event, { t = englishText } = {}) {
+  const type = violenceTypeInfo(event?.typeOfViolence);
+  const place =
+    [event?.place, event?.adm1]
+      .filter((v, i, arr) => v && arr.indexOf(v) === i)
+      .join(', ') || 'Colombia';
+  const actors = [event?.sideA, event?.sideB].filter(Boolean).join(' vs. ');
+  const fatalitiesLine =
+    event?.low !== event?.high
+      ? t('Fatalities (best): {best} ({low}–{high})', {
+          best: event?.best ?? 0,
+          low: event?.low ?? 0,
+          high: event?.high ?? 0,
+        })
+      : t('Fatalities (best): {best}', { best: event?.best ?? 0 });
+
+  const details = [
+    `${t(type.label)} · ${event?.dateStart || event?.year || ''}`,
+    actors || event?.conflictName || '',
+    fatalitiesLine,
+  ].filter(Boolean);
+
+  return {
+    title: place,
+    details,
+    accent: type.color,
+  };
+}
+
+/**
+ * Split multi-line UCDP `source_article` / `source_headline` text into clean
+ * individual lines for the technical sheet in `CONTEXT`.
+ * @param {string|null|undefined} text
+ * @returns {string[]}
+ */
+export function splitSourceEntries(text) {
+  if (typeof text !== 'string' || !text.trim()) return [];
+  return text
+    .split(/\r?\n+/)
+    .map((line) => line.replace(/^;\s*/, '').trim())
+    .filter(Boolean);
+}
+
+/**
+ * Map a normalized UCDP event to a JSON-safe analyst / Context record while
+ * preserving all 50 original UCDP GED columns in `raw`.
+ * @param {object} event
+ */
+export function mapAnalystRecord(event) {
+  const type = violenceTypeInfo(event?.typeOfViolence);
+  return {
+    id: String(event?.id ?? ''),
+    relid: event?.relid ?? null,
+    title: eventHeadline(event),
+    place: event?.place ?? null,
+    adm1: event?.adm1 ?? null,
+    adm2: event?.adm2 ?? null,
+    whereDescription: event?.whereDescription ?? null,
+    whereCoordinates: event?.whereCoordinates ?? null,
+    wherePrec: event?.wherePrec ?? null,
+    dateStart: event?.dateStart ?? null,
+    dateEnd: event?.dateEnd ?? null,
+    datePrec: event?.datePrec ?? null,
+    eventClarity: event?.eventClarity ?? null,
+    year: event?.year ?? null,
+    month: event?.month ?? null,
+    timeMs: event?.timeMs ?? null,
+    typeOfViolence: event?.typeOfViolence ?? null,
+    violenceType: type.label,
+    conflictName: event?.conflictName ?? null,
+    dyadName: event?.dyadName ?? null,
+    sideA: event?.sideA ?? null,
+    sideB: event?.sideB ?? null,
+    best: event?.best ?? 0,
+    low: event?.low ?? 0,
+    high: event?.high ?? 0,
+    deathsA: event?.deathsA ?? 0,
+    deathsB: event?.deathsB ?? 0,
+    deathsCivilians: event?.deathsCivilians ?? 0,
+    deathsUnknown: event?.deathsUnknown ?? 0,
+    numberOfSources: event?.numberOfSources ?? null,
+    sourceOffice: event?.sourceOffice ?? null,
+    sourceDate: event?.sourceDate ?? null,
+    sourceHeadline: event?.sourceHeadline ?? null,
+    sourceOriginal: event?.sourceOriginal ?? null,
+    sourceArticle: event?.sourceArticle ?? null,
+    sources: splitSourceEntries(event?.sourceArticle),
+    lat: Number.isFinite(event?.lat) ? event.lat : null,
+    lon: Number.isFinite(event?.lon) ? event.lon : null,
+    raw: event?.raw ? { ...event.raw } : {},
+  };
+}
