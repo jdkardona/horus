@@ -73,6 +73,9 @@ export function heroKindOf({
   if (layerId === 'satellites' && position) return 'satellite';
   if (layerId === 'cctv') return 'camera';
   if (layerId === 'street-level') return 'street';
+  // Historical conflict events are already shown in context on the main globe;
+  // omit the redundant close-up tile minimap to avoid unnecessary tile overhead.
+  if (layerId === 'ucdp-colombia') return 'none';
   // Use a close-up only where the imagery covers the item's position.
   if (mapped) return 'map';
   if (kind === 'vessel' && photoNotice) return 'photo';

@@ -914,6 +914,11 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
     optionOwner: 'transit',
   }),
   Object.freeze({
+    id: 'ucdp-colombia',
+    token: '03',
+    disposition: 'enabled-only',
+  }),
+  Object.freeze({
     id: 'weather-cyclones',
     token: 'y',
     disposition: 'enabled-only',

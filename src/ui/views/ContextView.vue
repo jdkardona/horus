@@ -653,8 +653,8 @@ function setDocked(next) {
 const railCovered = ref(isContextRailModeCovered());
 const pageVisible = ref(globalThis.document?.visibilityState !== 'hidden');
 function showView(event) {
-  if (event?.detail?.list === 'news') {
-    showContextList('news');
+  if (event?.detail?.list === 'news' || event?.detail?.list === 'ucdp-colombia') {
+    showContextList(event.detail.list);
     if (chromePanels.value['global-context-panel']?.collapsed) chrome.act('toggle', 'global-context-panel');
     chrome.act('reveal', 'global-context-panel');
   } else if (event?.detail?.inspect === true) {

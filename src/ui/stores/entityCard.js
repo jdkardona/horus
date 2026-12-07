@@ -71,6 +71,7 @@ const LOCAL_SCOPE_LAYERS = new Set([
   'traffic',
   'wildlife-sightings',
   'shipwrecks',
+  'ucdp-colombia',
   'bhote-koshi-2026',
   'bhote-koshi-locator',
   'osm-places',

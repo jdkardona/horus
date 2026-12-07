@@ -90,6 +90,9 @@ onBeforeUnmount(() => stopOpenClass?.());
     <SmartLayersSwitch />
     <LayerFinder part="bar" />
     <div id="data-toggles" ref="toggleList" class="data-toggle-list ui-scroll"></div>
+    <div hidden>
+      <div id="ucdp-sources-panel" class="ucdp-sources-host"></div>
+    </div>
     <LayerSectionIndex />
     <!-- Data Library: Browse and its dialog (src/ui/libraryBrowser.js). -->
     <DataLibraryBrowse />

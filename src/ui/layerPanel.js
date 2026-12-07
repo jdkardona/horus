@@ -18,6 +18,7 @@ import {
 export { localizeLayerName } from './layerNames.js';
 import { WEATHER_PANEL_LAYER_IDS } from './contextLists.js';
 import { createNewsPanel } from './newsPanel.js';
+import { createUcdpPanel } from './ucdpPanel.js';
 import { watchDisplayed } from './displayWatch.js';
 import { onPanelOpening } from './rail/panelContent.js';
 import {
@@ -163,6 +164,7 @@ const PANEL_GROUPS = [
       's2-ghostmaps',
       'shipwrecks',
       'news',
+      'ucdp-colombia',
     ],
   },
   {
@@ -441,6 +443,17 @@ export class LayerPanel {
       container: container?.ownerDocument?.getElementById?.('news-panel-body'),
       setLayerParams: this.setLayerParams,
     });
+    this._ucdpPanel?.destroy();
+    this._ucdpPanel = createUcdpPanel({
+      container: container?.ownerDocument?.getElementById?.(
+        'ucdp-colombia-panel-body',
+      ),
+      timelineContainer:
+        container?.ownerDocument?.getElementById?.('ucdp-timeline-host'),
+      sourcesContainer:
+        container?.ownerDocument?.getElementById?.('ucdp-sources-panel'),
+      setLayerParams: this.setLayerParams,
+    });
     this._mountRecentImagery();
     this._renderToggles();
   }
@@ -571,6 +584,7 @@ export class LayerPanel {
     this._dirty.clear();
     this._paint({ whileShown: true, only });
     if (!only || only.has('news')) this._refreshNewsPanel();
+    if (!only || only.has('ucdp-colombia')) this._refreshUcdpPanel();
     if (!only || only.has(RECENT_IMAGERY_ID))
       this._recentImageryPanel?.update?.();
   }
@@ -617,6 +631,8 @@ export class LayerPanel {
     this._offTime = null;
     this._newsPanel?.destroy();
     this._newsPanel = null;
+    this._ucdpPanel?.destroy();
+    this._ucdpPanel = null;
     this._recentImageryPanel?.destroy();
     this._recentImageryPanel = null;
     this._recentImageryFactory = null;
@@ -1006,6 +1022,14 @@ export class LayerPanel {
     const layer = this.getAll().find(({ id }) => id === 'news');
     this._newsPanel?.update(
       layer?.enabled ? this._rowControlsFor(layer.id)?.feed || null : null,
+    );
+  }
+
+  /** Feed the UCDP rail panel the view snapshot the UCDP layer publishes while on. */
+  _refreshUcdpPanel() {
+    const layer = this.getAll().find(({ id }) => id === 'ucdp-colombia');
+    this._ucdpPanel?.update(
+      layer?.enabled ? this._rowControlsFor(layer.id)?.ucdp || null : null,
     );
   }
 
