@@ -120,11 +120,11 @@ const totalColumns = computed(() =>
           <strong>{{ formatNumber(record.deathsCivilians) }}</strong>
         </div>
         <div class="ucdp-sheet__stat">
-          <span>{{ t('Side A') }}</span>
+          <span :title="record.sideA || t('Side A')">{{ record.sideA || t('Side A') }}</span>
           <strong>{{ formatNumber(record.deathsA) }}</strong>
         </div>
         <div class="ucdp-sheet__stat">
-          <span>{{ t('Side B') }}</span>
+          <span :title="record.sideB || t('Side B')">{{ record.sideB || t('Side B') }}</span>
           <strong>{{ formatNumber(record.deathsB) }}</strong>
         </div>
         <div class="ucdp-sheet__stat">

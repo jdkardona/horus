@@ -5018,5 +5018,8 @@
   "events": "eventos",
   "events in cluster": "eventos en el grupo",
   "fatalities": "víctimas",
-  "fatalities (best)": "víctimas (est.)"
+  "fatalities (best)": "víctimas (est.)",
+  "Military fatalities": "Víctimas militares",
+  "Military fatalities per period": "Víctimas militares por periodo",
+  "military fatalities": "víctimas militares"
 }

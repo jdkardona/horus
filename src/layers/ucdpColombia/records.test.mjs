@@ -49,8 +49,11 @@ test('normalizeUcdpColombiaCsv parses valid events and preserves all original co
   assert.equal(event.best, 3);
   assert.equal(event.low, 2);
   assert.equal(event.high, 5);
-  assert.equal(event.adm1, 'Antioquia department');
+  assert.equal(event.adm1, 'Antioquia');
+  assert.equal(event.adm2, 'Medellín');
   assert.equal(event.place, 'Medellín');
+  assert.equal(event.raw.adm_1, 'Antioquia department');
+  assert.equal(event.raw.adm_2, 'Medellín municipality');
   assert.equal(event.numberOfSources, 2);
   assert.equal(event.raw.extra_col, 'custom-val');
   assert.equal(

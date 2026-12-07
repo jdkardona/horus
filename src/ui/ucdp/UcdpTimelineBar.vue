@@ -221,7 +221,13 @@ function onYearSelect(event) {
         </strong>
         <span v-if="readoutBucket" class="ucdp-timeline__counts">
           {{ formatNumber(readoutBucket.events) }} {{ t('events') }} ·
-          {{ formatNumber(readoutBucket.fatalities) }} {{ t('fatalities') }}
+          <template v-if="metric === 'military'">
+            {{ formatNumber(readoutBucket.military ?? 0) }}
+            {{ t('military fatalities') }}
+          </template>
+          <template v-else>
+            {{ formatNumber(readoutBucket.fatalities) }} {{ t('fatalities') }}
+          </template>
         </span>
       </div>
 
@@ -289,6 +295,16 @@ function onYearSelect(event) {
           >
             {{ t('Fatalities') }}
           </button>
+          <button
+            type="button"
+            class="ucdp-timeline__seg-btn"
+            :class="{ 'is-active': metric === 'military' }"
+            :aria-pressed="String(metric === 'military')"
+            data-ucdp-metric="military"
+            @click="setMetric('military')"
+          >
+            {{ t('Military fatalities') }}
+          </button>
         </div>
 
         <UiButton
@@ -312,9 +328,11 @@ function onYearSelect(event) {
       class="ucdp-timeline__chart"
       role="group"
       :aria-label="
-        metric === 'fatalities'
-          ? t('Fatalities per period')
-          : t('Events per period')
+        metric === 'military'
+          ? t('Military fatalities per period')
+          : metric === 'fatalities'
+            ? t('Fatalities per period')
+            : t('Events per period')
       "
       @mouseleave="hoveredIdx = -1"
     >
@@ -334,7 +352,7 @@ function onYearSelect(event) {
             'is-active': bucket.active,
             'is-hovered': hoveredIdx === idx,
           }"
-          :title="`${mode === 'month' ? t(bucket.label) + ' ' + bucket.year : bucket.label}: ${formatNumber(bucket.events)} ${t('events')}, ${formatNumber(bucket.fatalities)} ${t('fatalities')}`"
+          :title="`${mode === 'month' ? t(bucket.label) + ' ' + bucket.year : bucket.label}: ${formatNumber(bucket.events)} ${t('events')}, ${formatNumber(bucket.fatalities)} ${t('fatalities')}, ${formatNumber(bucket.military ?? 0)} ${t('military fatalities')}`"
           :aria-label="`${mode === 'month' ? t(bucket.label) + ' ' + bucket.year : bucket.label}: ${formatNumber(bucket.value)}`"
           :aria-pressed="String(bucket.active)"
           :data-ucdp-bar="bucket.key"

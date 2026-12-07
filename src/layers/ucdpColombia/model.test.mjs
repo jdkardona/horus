@@ -16,6 +16,7 @@ function makeEvent(overrides = {}) {
   const month = overrides.month ?? 5;
   const lat = overrides.lat ?? 6.2442;
   const lon = overrides.lon ?? -75.5812;
+  const typeOfViolence = overrides.typeOfViolence ?? 1;
   return {
     id: String(overrides.id ?? '1'),
     stableId: String(overrides.id ?? '1'),
@@ -26,11 +27,13 @@ function makeEvent(overrides = {}) {
     dateStart: `${year}-${String(month).padStart(2, '0')}-10`,
     dateEnd: `${year}-${String(month).padStart(2, '0')}-10`,
     timeMs: Date.UTC(year, month - 1, 10),
-    typeOfViolence: overrides.typeOfViolence ?? 1,
+    typeOfViolence,
     conflictName: 'Colombia: Government',
     dyadName: 'Government of Colombia - FARC',
-    sideA: 'Government of Colombia',
-    sideB: 'FARC',
+    sideA:
+      overrides.sideA ??
+      (typeOfViolence === 1 ? 'Government of Colombia' : 'AUC'),
+    sideB: overrides.sideB ?? (typeOfViolence === 3 ? 'Civilians' : 'FARC'),
     place: overrides.place ?? 'Medellín',
     adm1: overrides.adm1 ?? 'Antioquia department',
     adm2: 'Medellín municipality',
@@ -45,8 +48,8 @@ function makeEvent(overrides = {}) {
     best: overrides.best ?? 3,
     low: overrides.low ?? 2,
     high: overrides.high ?? 5,
-    deathsA: 1,
-    deathsB: 2,
+    deathsA: overrides.deathsA ?? (typeOfViolence === 1 ? 1 : 0),
+    deathsB: overrides.deathsB ?? 2,
     deathsCivilians: 0,
     deathsUnknown: 0,
     numberOfSources: 2,
@@ -189,6 +192,28 @@ test('buildTimelineSeries produces 12-month bars in Month mode and full-history 
     ],
   );
   assert.equal(yearFatalities.maxValue, 19);
+
+  const yearMilitary = buildTimelineSeries(
+    index,
+    normalizeUcdpParams(
+      { mode: 'year', year: 2003, metric: 'military' },
+      index,
+    ),
+  );
+  assert.equal(yearMilitary.metric, 'military');
+  assert.equal(yearMilitary.totalMilitary, 2);
+  assert.deepEqual(
+    yearMilitary.buckets.map((b) => ({
+      label: b.label,
+      value: b.value,
+      military: b.military,
+    })),
+    [
+      { label: '2002', value: 1, military: 1 },
+      { label: '2003', value: 1, military: 1 },
+      { label: '2004', value: 0, military: 0 },
+    ],
+  );
 });
 
 test('groupExactCoordinates and dominantViolenceType handle co-located events', () => {
@@ -202,12 +227,16 @@ test('groupExactCoordinates and dominantViolenceType handle co-located events', 
 test('describeHoverSummary and mapAnalystRecord expose concise hover and full UCDP sheet', () => {
   const event = SAMPLE_EVENTS[2];
   const hover = describeHoverSummary(event);
-  assert.equal(hover.title, 'Medellín, Antioquia department');
+  assert.equal(hover.title, 'Medellín, Antioquia');
   assert.equal(hover.accent, '#e07a68');
   assert.equal(hover.details.length, 3);
 
   const record = mapAnalystRecord(event);
   assert.equal(record.id, '3');
+  assert.equal(
+    record.title,
+    'Medellín, Antioquia · Government of Colombia vs. FARC',
+  );
   assert.deepEqual(record.sources, [
     'Reuters 2003-05-10',
     'El Tiempo 2003-05-11',

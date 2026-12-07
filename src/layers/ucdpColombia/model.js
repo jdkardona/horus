@@ -9,9 +9,11 @@
  */
 
 import { englishText } from '../../i18n/marker.js';
+import { cleanAdminName } from './records.js';
 export {
   COLOMBIA_GEO_BOUNDS,
   REQUIRED_UCDP_COLUMNS,
+  cleanAdminName,
   normalizeUcdpColombiaCsv,
   parseCsvRows,
 } from './records.js';
@@ -22,7 +24,11 @@ export const UCDP_COLOMBIA_HOVER_SOURCE_ID = 'ucdp-colombia-hover';
 export const UCDP_COLOMBIA_PICK_PREFIX = 'ucdp-colombia:';
 
 export const UCDP_TIME_MODES = Object.freeze(['month', 'year']);
-export const UCDP_CHART_METRICS = Object.freeze(['events', 'fatalities']);
+export const UCDP_CHART_METRICS = Object.freeze([
+  'events',
+  'fatalities',
+  'military',
+]);
 export const UCDP_ALL_VIOLENCE_TYPES = Object.freeze([1, 2, 3]);
 
 /**
@@ -275,17 +281,39 @@ export function filterEventsForPeriod(index, params) {
   return out;
 }
 
+/**
+ * Estimate military / state-force fatalities for a UCDP event. In UCDP GED
+ * Colombia, the Government of Colombia (Armed Forces / Police) is always
+ * coded on Side A in state-based conflicts (`deaths_a`).
+ * @param {object} event
+ * @returns {number}
+ */
+export function militaryFatalitiesOf(event) {
+  if (!event) return 0;
+  if (/^government of\b/i.test(event.sideA || '')) return event.deathsA || 0;
+  if (/^government of\b/i.test(event.sideB || '')) return event.deathsB || 0;
+  return event.typeOfViolence === 1 ? event.deathsA || 0 : 0;
+}
+
 function summarizeBucket(list, params) {
   let events = 0;
   let fatalities = 0;
-  if (!list?.length) return { events, fatalities };
+  let military = 0;
+  if (!list?.length) return { events, fatalities, military };
   for (let i = 0; i < list.length; i += 1) {
     const item = list[i];
     if (!passesAttributeFilters(item, params)) continue;
     events += 1;
     fatalities += item.best || 0;
+    military += militaryFatalitiesOf(item);
   }
-  return { events, fatalities };
+  return { events, fatalities, military };
+}
+
+function metricValue(summary, metric) {
+  if (metric === 'fatalities') return summary.fatalities;
+  if (metric === 'military') return summary.military;
+  return summary.events;
 }
 
 /**
@@ -293,38 +321,40 @@ function summarizeBucket(list, params) {
  *  - Mode `'month'`: 12 buckets (Jan..Dec of `params.year`), highlighting `params.month`.
  *  - Mode `'year'`: 1 bucket per year across the entire available history, highlighting `params.year`.
  *
- * Each bucket carries both `events` and `fatalities` (`best`) counts, plus
- * `value` set to the active `params.metric` so the bar chart renders directly.
+ * Each bucket carries `events`, `fatalities` (`best`) and `military` counts,
+ * plus `value` set to the active `params.metric` so the bar chart renders directly.
  *
  * @param {ReturnType<typeof buildTemporalIndex>} index
  * @param {ReturnType<typeof normalizeUcdpParams>} params
  */
 export function buildTimelineSeries(index, params) {
-  const metric = params.metric === 'fatalities' ? 'fatalities' : 'events';
+  const metric = UCDP_CHART_METRICS.includes(params.metric)
+    ? params.metric
+    : 'events';
   const buckets = [];
   let maxValue = 0;
   let totalEvents = 0;
   let totalFatalities = 0;
+  let totalMilitary = 0;
 
   if (params.mode === 'month') {
     for (let m = 1; m <= 12; m += 1) {
       const key = yearMonthKey(params.year, m);
-      const { events, fatalities } = summarizeBucket(
-        index?.byYearMonth?.get(key),
-        params,
-      );
-      const value = metric === 'fatalities' ? fatalities : events;
+      const summary = summarizeBucket(index?.byYearMonth?.get(key), params);
+      const value = metricValue(summary, metric);
       if (value > maxValue) maxValue = value;
-      totalEvents += events;
-      totalFatalities += fatalities;
+      totalEvents += summary.events;
+      totalFatalities += summary.fatalities;
+      totalMilitary += summary.military;
       buckets.push({
         key,
         index: m - 1,
         year: params.year,
         month: m,
         label: MONTH_SHORT_LABELS[m - 1],
-        events,
-        fatalities,
+        events: summary.events,
+        fatalities: summary.fatalities,
+        military: summary.military,
         value,
         active: m === params.month,
       });
@@ -339,6 +369,7 @@ export function buildTimelineSeries(index, params) {
       maxValue,
       totalEvents,
       totalFatalities,
+      totalMilitary,
     };
   }
 
@@ -346,14 +377,12 @@ export function buildTimelineSeries(index, params) {
   let activeIndex = -1;
   for (let i = 0; i < years.length; i += 1) {
     const y = years[i];
-    const { events, fatalities } = summarizeBucket(
-      index?.byYear?.get(y),
-      params,
-    );
-    const value = metric === 'fatalities' ? fatalities : events;
+    const summary = summarizeBucket(index?.byYear?.get(y), params);
+    const value = metricValue(summary, metric);
     if (value > maxValue) maxValue = value;
-    totalEvents += events;
-    totalFatalities += fatalities;
+    totalEvents += summary.events;
+    totalFatalities += summary.fatalities;
+    totalMilitary += summary.military;
     const active = y === params.year;
     if (active) activeIndex = i;
     buckets.push({
@@ -362,8 +391,9 @@ export function buildTimelineSeries(index, params) {
       year: y,
       month: null,
       label: String(y),
-      events,
-      fatalities,
+      events: summary.events,
+      fatalities: summary.fatalities,
+      military: summary.military,
       value,
       active,
     });
@@ -379,6 +409,7 @@ export function buildTimelineSeries(index, params) {
     maxValue,
     totalEvents,
     totalFatalities,
+    totalMilitary,
   };
 }
 
@@ -429,11 +460,33 @@ export function dominantViolenceType(members = []) {
   return bestCode;
 }
 
-/** Build a readable event headline from location, actors or conflict name. */
+/** Build a clean deduplicated `Municipality, Department` location label. */
+export function eventLocationLabel(event) {
+  const parts = [];
+  for (const rawPart of [event?.place, event?.adm2, event?.adm1]) {
+    const text = cleanAdminName(rawPart);
+    if (!text) continue;
+    const lower = text.toLowerCase();
+    if (
+      parts.some(
+        (existing) =>
+          existing.toLowerCase() === lower ||
+          existing.toLowerCase().includes(lower),
+      )
+    ) {
+      continue;
+    }
+    parts.push(text);
+  }
+  return parts.join(', ');
+}
+
+/** Build a readable event headline with municipality + department and actors. */
 export function eventHeadline(event) {
+  const location = eventLocationLabel(event);
   const actors = [event?.sideA, event?.sideB].filter(Boolean).join(' vs. ');
-  if (event?.place && actors) return `${event.place} · ${actors}`;
-  return event?.place || actors || event?.conflictName || `UCDP #${event?.id}`;
+  if (location && actors) return `${location} · ${actors}`;
+  return location || actors || event?.conflictName || `UCDP #${event?.id}`;
 }
 
 /**
@@ -444,10 +497,7 @@ export function eventHeadline(event) {
  */
 export function describeHoverSummary(event, { t = englishText } = {}) {
   const type = violenceTypeInfo(event?.typeOfViolence);
-  const place =
-    [event?.place, event?.adm1]
-      .filter((v, i, arr) => v && arr.indexOf(v) === i)
-      .join(', ') || 'Colombia';
+  const place = eventLocationLabel(event) || 'Colombia';
   const actors = [event?.sideA, event?.sideB].filter(Boolean).join(' vs. ');
   const fatalitiesLine =
     event?.low !== event?.high

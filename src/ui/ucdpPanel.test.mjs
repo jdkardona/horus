@@ -233,6 +233,11 @@ test('createUcdpPanel mounts floating UcdpTimelineBar with bar chart, slider, mo
     id: 'ucdp-colombia',
     params: { metric: 'fatalities' },
   });
+  timelineHost.querySelector('[data-ucdp-metric="military"]').click();
+  assert.deepEqual(paramsCalls.at(-1), {
+    id: 'ucdp-colombia',
+    params: { metric: 'military' },
+  });
 
   // Update into Month mode: 12 monthly bars + year select + slider 0..11.
   panel.update({

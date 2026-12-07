@@ -95,6 +95,22 @@ function cleanText(value) {
   return value.trim();
 }
 
+/**
+ * Strip English administrative suffixes ("municipality", "department") from
+ * UCDP geographic display labels while leaving `raw` CSV columns untouched.
+ * @param {string|null|undefined} value
+ * @returns {string}
+ */
+export function cleanAdminName(value) {
+  const text = cleanText(value);
+  if (!text) return '';
+  const cleaned = text
+    .replace(/\s+(?:municipality|department)\b/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return cleaned || text;
+}
+
 function parseOptionalInt(value) {
   const s = cleanText(value);
   if (!s) return null;
@@ -258,10 +274,10 @@ export function normalizeUcdpColombiaCsv(
       raw[columns[i]] = row[i];
     }
 
-    const whereCoordinates = cleanText(col(row, 'where_coordinates'));
-    const whereDescription = cleanText(col(row, 'where_description'));
-    const adm1 = cleanText(col(row, 'adm_1'));
-    const adm2 = cleanText(col(row, 'adm_2'));
+    const whereCoordinates = cleanAdminName(col(row, 'where_coordinates'));
+    const whereDescription = cleanAdminName(col(row, 'where_description'));
+    const adm1 = cleanAdminName(col(row, 'adm_1'));
+    const adm2 = cleanAdminName(col(row, 'adm_2'));
     const country = cleanText(col(row, 'country'));
     const place =
       whereCoordinates || whereDescription || adm2 || adm1 || country || null;
