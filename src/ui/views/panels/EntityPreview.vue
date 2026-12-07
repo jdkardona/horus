@@ -416,7 +416,7 @@ onBeforeUnmount(() => {
       <UiIcon name="open_in_full" :size="null" />{{ t('Show here') }}
     </UiButton>
   </div>
-  <div v-else-if="heroKind !== 'none' || $slots.placeholder" ref="heroElement" class="entity-hero" :data-hero="heroKind" tabindex="-1" @focusin="onFocusIn" @focusout="onFocusOut">
+  <div v-else-if="heroKind !== 'none' || ($slots.placeholder && card?.layerId !== 'ucdp-colombia')" ref="heroElement" class="entity-hero" :data-hero="heroKind" tabindex="-1" @focusin="onFocusIn" @focusout="onFocusOut">
     <template v-if="heroKind === 'flight' || heroKind === 'model'">
       <a
         v-if="photoAvailable && made.has('photo')"

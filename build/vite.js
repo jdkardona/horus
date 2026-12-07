@@ -6,7 +6,10 @@ import { DEFAULT_ALLOWED_HOSTS, hostCheckPlugin } from './allowedHosts.js';
 import { embedFramingPlugin } from './embed-framing.js';
 import { panelBuildPlugin } from './panel.js';
 import { photonEndpointSetting } from './photonEndpoint.js';
-import { localeChunksPlugin } from './localeChunks.js';
+import {
+  devLocaleJsonImportsPlugin,
+  localeChunksPlugin,
+} from './localeChunks.js';
 
 /**
  * The repository root (this file lives at `<root>/build/vite.js`), as a
@@ -167,6 +170,8 @@ export function createBrowserViteConfig({
       ...plugins,
       embedFramingPlugin(),
       panelBuildPlugin(),
+      // Strip JSON import attributes on locale catalogs in Vite dev mode.
+      devLocaleJsonImportsPlugin(),
       // Only the startup language's catalog loads with the page.
       localeChunksPlugin(),
     ],

@@ -272,3 +272,15 @@ test('past the tile map’s ±85.05° an item has no close-up map', () => {
   assert.equal(onTileMap(85.06), false);
   assert.equal(onTileMap(-89), false);
 });
+
+test('ucdp-colombia conflict events omit the close-up minimap hero', () => {
+  assert.equal(
+    heroKindOf({
+      kind: 'conflict event',
+      layerId: 'ucdp-colombia',
+      position: true,
+      mapped: true,
+    }),
+    'none',
+  );
+});

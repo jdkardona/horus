@@ -9,9 +9,9 @@ import { violenceTypeInfo } from './model.js';
 
 const CANVAS = 64;
 const BODY = 50;
-const INK = 'rgba(10, 12, 18, 0.92)';
-const SELECTED = '#00d4ff';
-const HOVER = '#ffffff';
+const INK = 'rgba(14, 18, 26, 0.9)';
+const SELECTED = '#64d8f5';
+const HOVER = '#f2f5f8';
 
 /** Canvas pixels per logical disc pixel. */
 export const SPRITE_SCALE = CANVAS / BODY;
@@ -45,8 +45,8 @@ export function paintEventMarker(ctx, typeOfViolence, cx, cy, body) {
 
   // Coloured violence-type ring.
   ctx.beginPath();
-  ctx.arc(cx, cy, r - 2.6 * k, 0, Math.PI * 2);
-  ctx.lineWidth = 4.5 * k;
+  ctx.arc(cx, cy, r - 2.4 * k, 0, Math.PI * 2);
+  ctx.lineWidth = 3.8 * k;
   ctx.strokeStyle = style.color;
   ctx.stroke();
 
@@ -134,13 +134,13 @@ export function clusterBadgeSprite({ count, dominantType, selected = false }) {
   // Soft translucent outer halo so clusters read cleanly over the heatmap.
   ctx.beginPath();
   ctx.arc(c, c, r + 5.5, 0, Math.PI * 2);
-  ctx.fillStyle = `${style.color}38`;
+  ctx.fillStyle = `${style.color}2e`;
   ctx.fill();
 
   // Dark backing disc.
   ctx.beginPath();
   ctx.arc(c, c, r + 1.5, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.88)';
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.82)';
   ctx.fill();
 
   ctx.beginPath();
@@ -150,8 +150,8 @@ export function clusterBadgeSprite({ count, dominantType, selected = false }) {
 
   // Dominant violence-type rim.
   ctx.beginPath();
-  ctx.arc(c, c, r - 2.5, 0, Math.PI * 2);
-  ctx.lineWidth = 4;
+  ctx.arc(c, c, r - 2.4, 0, Math.PI * 2);
+  ctx.lineWidth = 3.5;
   ctx.strokeStyle = style.color;
   ctx.stroke();
 

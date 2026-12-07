@@ -76,6 +76,28 @@ export function localeChunkProblems(bundle, locales = shippedCatalogLocales()) {
   return problems;
 }
 
+const JSON_IMPORT_WITH =
+  /(import\(\s*['"]\.\/locales\/[^'"]+\.json['"])\s*,\s*\{\s*with\s*:\s*\{\s*type\s*:\s*['"]json['"]\s*\}\s*\}\s*\)/g;
+
+/**
+ * Strip `{ with: { type: 'json' } }` from dynamic locale catalog imports in
+ * Vite dev mode (`serve`). Node.js requires the import attribute when running
+ * unit tests natively, while Vite serves `.json?import` as `text/javascript`,
+ * which browsers reject if the JSON import attribute remains attached.
+ */
+export function devLocaleJsonImportsPlugin() {
+  return {
+    name: 'dev-locale-json-imports',
+    apply: 'serve',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!I18N_ID.test(id)) return null;
+      const next = code.replace(JSON_IMPORT_WITH, '$1)');
+      return next === code ? null : { code: next, map: null };
+    },
+  };
+}
+
 /**
  * Fail a build whose locale chunks are wrong (localeChunkProblems). A build
  * that inlines its dynamic imports into one file (the MCP Apps panel) has no

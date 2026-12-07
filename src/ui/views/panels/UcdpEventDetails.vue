@@ -97,7 +97,7 @@ const totalColumns = computed(() =>
         <span>{{ record.sideB || '—' }}</span>
       </div>
       <div class="ucdp-sheet__meta">
-        <div>{{ record.violenceType }} · {{ dateSpan }}</div>
+        <div>{{ t(record.violenceType) }} · {{ dateSpan }}</div>
         <div v-if="record.conflictName">{{ record.conflictName }}</div>
         <div v-if="record.adm1 || record.adm2">
           {{ [record.whereCoordinates, record.adm2, record.adm1].filter((v, i, arr) => v && arr.indexOf(v) === i).join(' · ') }}
@@ -138,6 +138,52 @@ const totalColumns = computed(() =>
       </div>
     </section>
 
+    <section class="ucdp-sheet__block" data-ucdp-details>
+      <h4 class="ucdp-sheet__heading">{{ t('Event details') }}</h4>
+      <dl class="ucdp-sheet__kv">
+        <div class="ucdp-sheet__kv-row">
+          <dt>{{ t('Event ID') }}</dt>
+          <dd>{{ record.id }}</dd>
+        </div>
+        <div v-if="record.adm1" class="ucdp-sheet__kv-row">
+          <dt>{{ t('Department') }}</dt>
+          <dd>{{ record.adm1 }}</dd>
+        </div>
+        <div v-if="record.adm2" class="ucdp-sheet__kv-row">
+          <dt>{{ t('Municipality') }}</dt>
+          <dd>{{ record.adm2 }}</dd>
+        </div>
+        <div v-if="Number.isFinite(record.lat) && Number.isFinite(record.lon)" class="ucdp-sheet__kv-row">
+          <dt>{{ t('Position') }}</dt>
+          <dd>{{ record.lat.toFixed(4) }}, {{ record.lon.toFixed(4) }}</dd>
+        </div>
+      </dl>
+
+      <details
+        v-if="totalColumns"
+        class="ucdp-sheet__raw"
+        :open="Boolean(contextNeedle)"
+        data-ucdp-raw
+      >
+        <summary>
+          {{ t('All UCDP GED columns ({count})', { count: formatNumber(totalColumns) }) }}
+        </summary>
+        <UiSearchField
+          v-model="columnFilter"
+          class="ucdp-cluster__search"
+          :label="t('Filter UCDP columns')"
+          :placeholder="t('Search column or value…')"
+          :clear-label="t('Clear search')"
+        />
+        <dl class="ucdp-sheet__raw-list">
+          <div v-for="[col, val] in rawEntries" :key="col" class="ucdp-sheet__raw-row">
+            <dt>{{ col }}</dt>
+            <dd>{{ val !== '' && val !== null && val !== undefined ? val : '—' }}</dd>
+          </div>
+        </dl>
+      </details>
+    </section>
+
     <section class="ucdp-sheet__block" data-ucdp-sources>
       <h4 class="ucdp-sheet__heading">
         {{ t('Sources') }}
@@ -158,29 +204,5 @@ const totalColumns = computed(() =>
         <li v-for="(line, idx) in record.sources" :key="idx">{{ line }}</li>
       </ul>
     </section>
-
-    <details
-      v-if="totalColumns"
-      class="ucdp-sheet__raw"
-      :open="Boolean(contextNeedle)"
-      data-ucdp-raw
-    >
-      <summary>
-        {{ t('All UCDP GED columns ({count})', { count: formatNumber(totalColumns) }) }}
-      </summary>
-      <UiSearchField
-        v-model="columnFilter"
-        class="ucdp-cluster__search"
-        :label="t('Filter UCDP columns')"
-        :placeholder="t('Search column or value…')"
-        :clear-label="t('Clear search')"
-      />
-      <dl class="ucdp-sheet__raw-list">
-        <div v-for="[col, val] in rawEntries" :key="col" class="ucdp-sheet__raw-row">
-          <dt>{{ col }}</dt>
-          <dd>{{ val !== '' && val !== null && val !== undefined ? val : '—' }}</dd>
-        </div>
-      </dl>
-    </details>
   </div>
 </template>

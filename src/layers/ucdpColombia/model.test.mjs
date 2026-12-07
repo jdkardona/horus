@@ -203,7 +203,7 @@ test('describeHoverSummary and mapAnalystRecord expose concise hover and full UC
   const event = SAMPLE_EVENTS[2];
   const hover = describeHoverSummary(event);
   assert.equal(hover.title, 'Medellín, Antioquia department');
-  assert.equal(hover.accent, '#ff5a36');
+  assert.equal(hover.accent, '#e07a68');
   assert.equal(hover.details.length, 3);
 
   const record = mapAnalystRecord(event);

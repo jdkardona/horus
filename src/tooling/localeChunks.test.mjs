@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  devLocaleJsonImportsPlugin,
   localeChunkProblems,
   localeChunksPlugin,
   shippedCatalogLocales,
@@ -98,4 +99,14 @@ test('the browser build runs the check; a one-file build skips it', () => {
   plugin.generateBundle.call(context, {}, inlined);
   assert.equal(errors.length, 1);
   assert.match(errors[0], /index\.js|panel\.js loads at startup/);
+});
+
+test('devLocaleJsonImportsPlugin strips JSON import attributes on src/i18n/index.js only', () => {
+  const plugin = devLocaleJsonImportsPlugin();
+  assert.equal(plugin.apply, 'serve');
+  const src =
+    "es: () => import('./locales/es.json', { with: { type: 'json' } }),";
+  const transformed = plugin.transform(src, '/repo/src/i18n/index.js');
+  assert.equal(transformed?.code, "es: () => import('./locales/es.json'),");
+  assert.equal(plugin.transform(src, '/repo/src/other.js'), null);
 });

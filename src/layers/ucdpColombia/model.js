@@ -27,9 +27,9 @@ export const UCDP_ALL_VIOLENCE_TYPES = Object.freeze([1, 2, 3]);
 
 /**
  * UCDP GED `type_of_violence` taxonomy:
- *  - 1: State-based armed conflict (crossed blades, vermilion)
- *  - 2: Non-state armed conflict (opposing arrows, amber)
- *  - 3: One-sided violence against civilians (alert triangle, violet)
+ *  - 1: State-based armed conflict (crossed blades, muted terracotta coral)
+ *  - 2: Non-state armed conflict (opposing arrows, muted warm ochre)
+ *  - 3: One-sided violence against civilians (alert triangle, muted lavender)
  *
  * Each type has both a distinct hue and a distinct 16x16 SVG silhouette so the
  * map remains readable under colour-vision deficiency.
@@ -40,8 +40,8 @@ export const UCDP_VIOLENCE_TYPES = Object.freeze({
     key: 'state-based',
     label: 'State-based conflict',
     shortLabel: 'State-based',
-    color: '#ff5a36',
-    rgba: Object.freeze([1, 90 / 255, 54 / 255, 1]),
+    color: '#e07a68',
+    rgba: Object.freeze([224 / 255, 122 / 255, 104 / 255, 1]),
     icon: 'M3 13 L12.5 3.5 M9 3.5 H12.5 V7 M13 13 L3.5 3.5 M7 3.5 H3.5 V7',
     solid: false,
   }),
@@ -50,8 +50,8 @@ export const UCDP_VIOLENCE_TYPES = Object.freeze({
     key: 'non-state',
     label: 'Non-state conflict',
     shortLabel: 'Non-state',
-    color: '#ffb800',
-    rgba: Object.freeze([1, 184 / 255, 0, 1]),
+    color: '#e2b765',
+    rgba: Object.freeze([226 / 255, 183 / 255, 101 / 255, 1]),
     icon: 'M2 5.5 H12 M9.5 3 L12.5 5.5 L9.5 8 M14 10.5 H4 M6.5 8 L3.5 10.5 L6.5 13',
     solid: false,
   }),
@@ -60,8 +60,8 @@ export const UCDP_VIOLENCE_TYPES = Object.freeze({
     key: 'one-sided',
     label: 'One-sided violence',
     shortLabel: 'One-sided',
-    color: '#c06cff',
-    rgba: Object.freeze([192 / 255, 108 / 255, 1, 1]),
+    color: '#a88ce0',
+    rgba: Object.freeze([168 / 255, 140 / 255, 224 / 255, 1]),
     icon: 'M8 2.2 L14.4 13.4 H1.6 Z M8 6 V9.4 M8 11.4 V11.9',
     solid: false,
   }),

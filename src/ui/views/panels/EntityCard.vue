@@ -597,8 +597,15 @@ const gridFacts = computed(() => {
 // Things that stay put also get the weather there and its local time.
 // A place shows its weather and local time on top already.
 const showLocal = computed(() => !locationWithheld.value && !isPlace.value && !card.value?.moving && Number.isFinite(card.value?.lat) && Number.isFinite(card.value?.lon));
+const isUcdpEvent = computed(() => card.value?.layerId === 'ucdp-colombia');
 const hasMore = computed(
-  () => (!factRows.value && gridFacts.value.length) || extraFacts.value.length || showLocal.value || (!card.value?.obscured && position.value) || card.value?.links?.length,
+  () =>
+    !isUcdpEvent.value &&
+    ((!factRows.value && gridFacts.value.length) ||
+      extraFacts.value.length ||
+      showLocal.value ||
+      (!card.value?.obscured && position.value) ||
+      card.value?.links?.length),
 );
 
 // How far along its route the flight is, when both airports are known: the
@@ -871,7 +878,7 @@ watch(
 
           <!-- Satellite cards use the imaging swath when known, or the Nearby radius. -->
           <SpotConditions
-            v-if="!locationWithheld && Number.isFinite(card.lat) && Number.isFinite(card.lon) && !(isPlace && fromPin && !card.place?.layer)"
+            v-if="!isUcdpEvent && !locationWithheld && Number.isFinite(card.lat) && Number.isFinite(card.lon) && !(isPlace && fromPin && !card.place?.layer)"
             :key="card.key"
             :lat="card.lat"
             :lon="card.lon"

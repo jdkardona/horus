@@ -25,20 +25,20 @@ export const UCDP_HEAT_DEFAULTS = Object.freeze({
   width: 512,
   height: 512,
   radiusPx: 14,
-  opacity: 0.72,
+  opacity: 0.62,
 });
 
 /**
- * Colour ramp for conflict heat intensity `t` in `[0, 1]`:
- * transparent -> deep crimson -> vermilion -> amber -> warm white-gold core.
+ * Editorial colour ramp for conflict heat intensity `t` in `[0, 1]`:
+ * transparent -> muted plum -> terracotta -> soft coral -> warm ochre -> cream core.
  */
 const RAMP_STOPS = Object.freeze([
-  [0.0, 90, 10, 40, 0],
-  [0.18, 155, 22, 48, 95],
-  [0.42, 225, 56, 36, 165],
-  [0.7, 255, 148, 24, 210],
-  [0.9, 255, 224, 102, 235],
-  [1.0, 255, 250, 210, 248],
+  [0.0, 92, 42, 68, 0],
+  [0.2, 148, 62, 74, 82],
+  [0.45, 206, 102, 86, 148],
+  [0.72, 226, 168, 96, 192],
+  [0.92, 240, 214, 152, 218],
+  [1.0, 250, 238, 204, 232],
 ]);
 
 function sampleRamp(t) {

@@ -205,6 +205,15 @@ test('createUcdpPanel mounts floating UcdpTimelineBar with bar chart, slider, mo
     true,
   );
   assert.equal(timelineHost.querySelectorAll('[data-ucdp-bar]').length, 2);
+  const legendItems = timelineHost.querySelectorAll(
+    '.ucdp-timeline__legend-item',
+  );
+  assert.equal(legendItems.length, 3);
+  legendItems[0].click();
+  assert.deepEqual(paramsCalls.at(-1), {
+    id: 'ucdp-colombia',
+    params: { violenceTypes: [2, 3] },
+  });
 
   // Clicking bar 2002 selects year 2002.
   timelineHost.querySelector('[data-ucdp-bar="2002"]').click();

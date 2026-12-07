@@ -33,6 +33,7 @@ const series = computed(() => props.view?.series ?? null);
 const params = computed(() => props.view?.params ?? {});
 const stats = computed(() => props.view?.stats ?? {});
 const years = computed(() => props.view?.years ?? []);
+const violenceTypes = computed(() => props.view?.violenceTypes ?? []);
 const buckets = computed(() => series.value?.buckets ?? []);
 const mode = computed(() => params.value.mode || 'year');
 const metric = computed(() => params.value.metric || 'events');
@@ -56,8 +57,25 @@ const readoutBucket = computed(() => hoveredBucket.value || activeBucket.value);
 const activePeriodTitle = computed(() => {
   const b = readoutBucket.value;
   if (!b) return props.view?.periodLabel || '';
-  return mode.value === 'month' ? `${b.label} ${b.year}` : String(b.year);
+  return mode.value === 'month' ? `${t(b.label)} ${b.year}` : String(b.year);
 });
+
+function isTypeActive(code) {
+  const active = params.value.violenceTypes;
+  return !Array.isArray(active) || active.includes(code);
+}
+
+function toggleViolenceType(code) {
+  const current = Array.isArray(params.value.violenceTypes)
+    ? [...params.value.violenceTypes]
+    : [1, 2, 3];
+  const exists = current.includes(code);
+  const next = exists
+    ? current.filter((c) => c !== code)
+    : [...current, code].sort((a, b) => a - b);
+  if (!next.length) return;
+  props.onParams({ violenceTypes: next });
+}
 
 let resizeObserver = null;
 let disposed = false;
@@ -316,8 +334,8 @@ function onYearSelect(event) {
             'is-active': bucket.active,
             'is-hovered': hoveredIdx === idx,
           }"
-          :title="`${bucket.label}${mode === 'month' ? ' ' + bucket.year : ''}: ${formatNumber(bucket.events)} ${t('events')}, ${formatNumber(bucket.fatalities)} ${t('fatalities')}`"
-          :aria-label="`${bucket.label}${mode === 'month' ? ' ' + bucket.year : ''}: ${formatNumber(bucket.value)}`"
+          :title="`${mode === 'month' ? t(bucket.label) + ' ' + bucket.year : bucket.label}: ${formatNumber(bucket.events)} ${t('events')}, ${formatNumber(bucket.fatalities)} ${t('fatalities')}`"
+          :aria-label="`${mode === 'month' ? t(bucket.label) + ' ' + bucket.year : bucket.label}: ${formatNumber(bucket.value)}`"
           :aria-pressed="String(bucket.active)"
           :data-ucdp-bar="bucket.key"
           @mouseenter="hoveredIdx = idx"
@@ -376,7 +394,13 @@ function onYearSelect(event) {
               'is-labelled': showAxisTick(bucket, idx),
             }"
           >
-            {{ showAxisTick(bucket, idx) ? bucket.label : '' }}
+            {{
+              showAxisTick(bucket, idx)
+                ? mode === 'month'
+                  ? t(bucket.label)
+                  : bucket.label
+                : ''
+            }}
           </span>
         </div>
       </div>
@@ -390,6 +414,42 @@ function onYearSelect(event) {
         @click="stepPeriod(1)"
       >
         ›
+      </button>
+    </div>
+
+    <div
+      v-if="!compact && violenceTypes.length"
+      class="ucdp-timeline__legend"
+      role="group"
+      :aria-label="t('Type of violence')"
+    >
+      <button
+        v-for="vt in violenceTypes"
+        :key="vt.code"
+        type="button"
+        class="ucdp-timeline__legend-item"
+        :class="{ 'is-active': isTypeActive(vt.code) }"
+        :style="{ '--ucdp-color': vt.color }"
+        :aria-pressed="String(isTypeActive(vt.code))"
+        :title="t(vt.label)"
+        @click="toggleViolenceType(vt.code)"
+      >
+        <svg
+          v-if="vt.icon"
+          viewBox="0 0 16 16"
+          width="11"
+          height="11"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path :d="vt.icon" />
+        </svg>
+        <span class="ucdp-timeline__legend-dot" aria-hidden="true"></span>
+        <span>{{ t(vt.shortLabel) }}</span>
       </button>
     </div>
   </section>

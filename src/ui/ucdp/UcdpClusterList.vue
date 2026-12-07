@@ -33,7 +33,7 @@ function typeOf(code) {
       code: 1,
       shortLabel: 'State-based',
       label: 'State-based conflict',
-      color: '#ff5a36',
+      color: '#e07a68',
       icon: '',
     }
   );
@@ -100,7 +100,11 @@ function clearCluster() {
 </script>
 
 <template>
-  <section v-if="view" class="ucdp-panel" :aria-label="t('Colombia Conflict (UCDP)')">
+  <section
+    v-if="view"
+    class="ucdp-panel"
+    :aria-label="t('Colombia Conflict (UCDP)')"
+  >
     <header class="ucdp-panel__head">
       <div class="ucdp-panel__period">
         <span class="ucdp-panel__badge">{{ view.periodLabel }}</span>
@@ -110,7 +114,11 @@ function clearCluster() {
         </span>
       </div>
 
-      <div class="ucdp-panel__filters" role="group" :aria-label="t('Type of violence')">
+      <div
+        class="ucdp-panel__filters"
+        role="group"
+        :aria-label="t('Type of violence')"
+      >
         <button
           v-for="vt in violenceTypes"
           :key="vt.code"
@@ -122,7 +130,7 @@ function clearCluster() {
           @click="toggleViolenceType(vt.code)"
         >
           <span class="ucdp-type-chip__dot" aria-hidden="true"></span>
-          <span>{{ vt.shortLabel }}</span>
+          <span>{{ t(vt.shortLabel) }}</span>
         </button>
       </div>
 
@@ -144,8 +152,14 @@ function clearCluster() {
     <div v-if="clusterEvents.length" class="ucdp-cluster">
       <div class="ucdp-cluster__bar">
         <div class="ucdp-cluster__title">
-          <strong>{{ formatNumber(clusterEvents.length) }} {{ t('events in cluster') }}</strong>
-          <span>{{ formatNumber(clusterFatalities) }} {{ t('fatalities (best)') }}</span>
+          <strong
+            >{{ formatNumber(clusterEvents.length) }}
+            {{ t('events in cluster') }}</strong
+          >
+          <span
+            >{{ formatNumber(clusterFatalities) }}
+            {{ t('fatalities (best)') }}</span
+          >
         </div>
         <UiButton
           size="compact"
@@ -193,9 +207,11 @@ function clearCluster() {
                 >
                   <path :d="typeOf(ev.typeOfViolence).icon" />
                 </svg>
-                <span>{{ typeOf(ev.typeOfViolence).shortLabel }}</span>
+                <span>{{ t(typeOf(ev.typeOfViolence).shortLabel) }}</span>
               </span>
-              <span class="ucdp-event-row__date">{{ ev.dateStart || ev.year }}</span>
+              <span class="ucdp-event-row__date">{{
+                ev.dateStart || ev.year
+              }}</span>
               <span class="ucdp-event-row__deaths">
                 {{ formatNumber(ev.best ?? 0) }} {{ t('fatalities') }}
               </span>
@@ -203,7 +219,10 @@ function clearCluster() {
 
             <div class="ucdp-event-row__place">
               {{ ev.place || ev.adm2 || ev.adm1 || 'Colombia' }}
-              <span v-if="ev.adm1 && ev.place !== ev.adm1" class="ucdp-event-row__adm">
+              <span
+                v-if="ev.adm1 && ev.place !== ev.adm1"
+                class="ucdp-event-row__adm"
+              >
                 · {{ ev.adm1 }}
               </span>
             </div>
@@ -212,7 +231,10 @@ function clearCluster() {
               {{ [ev.sideA, ev.sideB].filter(Boolean).join(' vs. ') }}
             </div>
 
-            <div v-if="ev.sourceHeadline || ev.sources?.[0]" class="ucdp-event-row__source">
+            <div
+              v-if="ev.sourceHeadline || ev.sources?.[0]"
+              class="ucdp-event-row__source"
+            >
               {{ ev.sourceHeadline || ev.sources[0] }}
             </div>
           </button>
@@ -230,7 +252,11 @@ function clearCluster() {
       v-else
       class="ucdp-panel__hint"
       :title="t('Select a cluster on the map')"
-      :description="t('Click any numbered cluster or co-located marker in Colombia to browse its events and open each full technical sheet.')"
+      :description="
+        t(
+          'Click any numbered cluster or co-located marker in Colombia to browse its events and open each full technical sheet.',
+        )
+      "
     />
   </section>
 </template>
