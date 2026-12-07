@@ -40,6 +40,7 @@ import { PLACE_LAYER, placePin, spotCoordinates } from '../../placeCard.js';
 import { pinMap } from '../../mapTiles.js';
 import StreetLevelCardControls from './StreetLevelCardControls.vue';
 import PlaceDetails from './PlaceDetails.vue';
+import UcdpEventDetails from './UcdpEventDetails.vue';
 import CardBack from './CardBack.vue';
 import { applyCardView, readCardView } from '../../cardView.js';
 import { SUGGESTED_LAYERS_SHOWN } from '../../layerSuggestions.js';
@@ -762,6 +763,7 @@ watch(
           </div>
           <p class="entity-card__fly-note" role="status">{{ flyNote ? flyNote.text ?? t(flyNote) : clearDayText }}</p>
           <div v-if="isPlace && !contextNeedle" ref="placeAfterEl" class="place-details place-details--ordered place-details__after"></div>
+          <UcdpEventDetails v-if="card.layerId === 'ucdp-colombia'" :key="`ucdp:${card.key}`" :card="card" />
           <HazardSummary v-if="hazard && !contextNeedle" :model="hazard" part="rows" />
           <!-- A wildfire incident's record reads as rows under the actions. -->
           <dl v-if="factRows && gridFacts.length" class="mission-card__rows quake-summary__rows" data-fact-rows>
