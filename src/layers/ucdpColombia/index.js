@@ -700,7 +700,7 @@ export function createUcdpColombiaLayer({
         id,
         layerId: UCDP_COLOMBIA_LAYER_ID,
         layerName: layer.name,
-        source: layer.source,
+        source: event.sourceLabel || layer.source,
         dataSource: {
           get show() {
             return _enabled;
@@ -1151,6 +1151,7 @@ export function createUcdpColombiaLayer({
     getRowControls() {
       if (!_enabled) return null;
       return {
+        panel: 'ucdp-sources-panel',
         ucdp: {
           params: layer.getParams(),
           periodLabel: periodLabel(),

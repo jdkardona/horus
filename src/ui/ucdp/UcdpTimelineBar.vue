@@ -215,7 +215,7 @@ function onYearSelect(event) {
   >
     <header class="ucdp-timeline__bar">
       <div class="ucdp-timeline__title">
-        <span class="ucdp-timeline__kicker">UCDP</span>
+        <span class="ucdp-timeline__kicker">{{ t('Conflict') }}</span>
         <strong class="ucdp-timeline__period" data-ucdp-period>
           {{ activePeriodTitle }}
         </strong>

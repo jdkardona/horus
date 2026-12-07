@@ -588,15 +588,17 @@ export function describeHoverSummary(event, { t = englishText } = {}) {
     event?.high !== undefined &&
     event.low !== event.high;
   const metricLine =
-    event?.woundedCount > 0 && !(event?.best > 0)
-      ? t('Wounded: {count}', { count: event.woundedCount })
-      : hasRange
-        ? t('Fatalities (best): {best} ({low}–{high})', {
-            best: event?.best ?? 0,
-            low: event?.low ?? 0,
-            high: event?.high ?? 0,
-          })
-        : t('Fatalities (best): {best}', { best: event?.best ?? 0 });
+    event?.sourceId === 'mindefensa-terrorismo'
+      ? t('Reported acts: {count}', { count: event?.reportedQuantity ?? 1 })
+      : event?.woundedCount > 0 && !(event?.best > 0)
+        ? t('Wounded: {count}', { count: event.woundedCount })
+        : hasRange
+          ? t('Fatalities (best): {best} ({low}–{high})', {
+              best: event?.best ?? 0,
+              low: event?.low ?? 0,
+              high: event?.high ?? 0,
+            })
+          : t('Fatalities (best): {best}', { best: event?.best ?? 0 });
 
   const details = [
     `${t(type.label)} · ${event?.dateStart || event?.year || ''}`,
@@ -635,6 +637,7 @@ export function mapAnalystRecord(event) {
   const src = conflictSourceInfo(event?.sourceId);
   return {
     id: String(event?.id ?? ''),
+    source: event?.sourceLabel ?? src.label,
     sourceId: event?.sourceId ?? src.id,
     sourceLabel: event?.sourceLabel ?? src.label,
     relid: event?.relid ?? null,

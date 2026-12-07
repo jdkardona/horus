@@ -89,6 +89,32 @@ const SAMPLE_VIEW = {
   },
   series: YEAR_SERIES,
   departments: ['Antioquia', 'Valle del Cauca'],
+  sources: [
+    {
+      id: 'ucdp',
+      label: 'UCDP GED',
+      shortLabel: 'UCDP',
+      active: true,
+      available: true,
+      count: 14619,
+      updatedAt: '2026-12-07T17:42:48Z',
+      latestEventDate: '2024-12-31',
+      refreshing: false,
+      error: null,
+    },
+    {
+      id: 'mindefensa-terrorismo',
+      label: 'MinDefensa · Terrorism',
+      shortLabel: 'MDN Terrorism',
+      active: true,
+      available: true,
+      count: 15981,
+      updatedAt: '2026-12-07T17:42:48Z',
+      latestEventDate: '2026-10-31',
+      refreshing: false,
+      error: null,
+    },
+  ],
   violenceTypes: [
     {
       code: 1,
@@ -171,16 +197,61 @@ test('createUcdpPanel renders cluster events, reports presence and dispatches se
     params: { selectEventId: '2', focus: true, reveal: true },
   });
 
-  const chips = host.querySelectorAll('.ucdp-type-chip');
-  assert.equal(chips.length, 3);
-  chips[1].click();
+  const deptSelect = host.querySelector('.ucdp-panel__select');
+  assert.ok(deptSelect);
+  deptSelect.value = 'Antioquia';
+  deptSelect.dispatchEvent(new window.Event('change'));
   assert.deepEqual(paramsCalls.at(-1), {
     id: 'ucdp-colombia',
-    params: { violenceTypes: [1, 3] },
+    params: { department: 'Antioquia' },
   });
 
   panel.destroy();
   assert.equal(presence.at(-1), null);
+});
+
+test('createUcdpPanel mounts Data Layers source toggles, last-updated dates and refresh button', async () => {
+  document.body.innerHTML =
+    '<div id="ucdp-colombia-panel-body"></div><div id="ucdp-sources-panel"></div>';
+  const listHost = document.getElementById('ucdp-colombia-panel-body');
+  const sourcesHost = document.getElementById('ucdp-sources-panel');
+  const paramsCalls = [];
+
+  const panel = createUcdpPanel({
+    container: listHost,
+    sourcesContainer: sourcesHost,
+    setLayerParams: (id, params) => paramsCalls.push({ id, params }),
+    onPresence: () => {},
+  });
+
+  panel.update(SAMPLE_VIEW);
+  await nextTick();
+
+  const items = sourcesHost.querySelectorAll('.ucdp-source-item');
+  assert.equal(items.length, 2);
+  assert.match(items[0].textContent, /2026-12-07/);
+  assert.match(items[1].textContent, /2026-10-31/);
+
+  const checkbox = sourcesHost.querySelector(
+    '[data-ucdp-source-toggle="mindefensa-terrorismo"]',
+  );
+  checkbox.dispatchEvent(new window.Event('change'));
+  assert.deepEqual(paramsCalls.at(-1), {
+    id: 'ucdp-colombia',
+    params: { toggleSourceId: 'mindefensa-terrorismo' },
+  });
+
+  const refreshBtn = sourcesHost.querySelector(
+    '[data-ucdp-source-refresh="mindefensa-terrorismo"]',
+  );
+  refreshBtn.click();
+  assert.deepEqual(paramsCalls.at(-1), {
+    id: 'ucdp-colombia',
+    params: { refreshSourceId: 'mindefensa-terrorismo' },
+  });
+
+  panel.destroy();
+  assert.equal(sourcesHost.querySelectorAll('.ucdp-source-item').length, 0);
 });
 
 test('createUcdpPanel mounts floating UcdpTimelineBar with bar chart, slider, mode/metric toggles and collapse', async () => {

@@ -50,10 +50,17 @@ const dateSpan = computed(() => {
 
 const fatalityRange = computed(() => {
   const rec = record.value;
-  if (!rec) return '';
-  return rec.low !== rec.high
-    ? `${formatNumber(rec.best)} (${formatNumber(rec.low)}–${formatNumber(rec.high)})`
-    : formatNumber(rec.best);
+  if (!rec || rec.sourceId === 'mindefensa-terrorismo') return '—';
+  if (
+    rec.low !== null &&
+    rec.low !== undefined &&
+    rec.high !== null &&
+    rec.high !== undefined &&
+    rec.low !== rec.high
+  ) {
+    return `${formatNumber(rec.best)} (${formatNumber(rec.low)}–${formatNumber(rec.high)})`;
+  }
+  return formatNumber(rec.best ?? 0);
 });
 
 const rawEntries = computed(() => {
@@ -90,7 +97,12 @@ const totalColumns = computed(() =>
     </UiButton>
 
     <section class="ucdp-sheet__block">
-      <h4 class="ucdp-sheet__heading">{{ t('Conflict & Actors') }}</h4>
+      <div class="ucdp-sheet__heading-row">
+        <h4 class="ucdp-sheet__heading">{{ t('Conflict & Actors') }}</h4>
+        <span v-if="record.sourceLabel" class="ucdp-source-badge" data-ucdp-source-badge>
+          {{ t(record.sourceLabel) }}
+        </span>
+      </div>
       <div class="ucdp-sheet__actors">
         <span>{{ record.sideA || '—' }}</span>
         <span class="ucdp-sheet__vs">vs.</span>
@@ -98,7 +110,7 @@ const totalColumns = computed(() =>
       </div>
       <div class="ucdp-sheet__meta">
         <div>{{ t(record.violenceType) }} · {{ dateSpan }}</div>
-        <div v-if="record.conflictName">{{ record.conflictName }}</div>
+        <div v-if="record.conflictName">{{ t(record.conflictName) }}</div>
         <div v-if="record.adm1 || record.adm2">
           {{ [record.whereCoordinates, record.adm2, record.adm1].filter((v, i, arr) => v && arr.indexOf(v) === i).join(' · ') }}
         </div>
@@ -115,21 +127,33 @@ const totalColumns = computed(() =>
           <span>{{ t('Best estimate (low–high)') }}</span>
           <strong>{{ fatalityRange }}</strong>
         </div>
-        <div class="ucdp-sheet__stat">
+        <div v-if="record.woundedCount > 0" class="ucdp-sheet__stat">
+          <span>{{ t('Wounded') }}</span>
+          <strong>{{ formatNumber(record.woundedCount) }}</strong>
+        </div>
+        <div v-else-if="record.sourceId === 'mindefensa-terrorismo'" class="ucdp-sheet__stat">
+          <span>{{ t('Reported acts') }}</span>
+          <strong>{{ formatNumber(record.reportedQuantity ?? 1) }}</strong>
+        </div>
+        <div v-else class="ucdp-sheet__stat">
           <span>{{ t('Civilians') }}</span>
           <strong>{{ formatNumber(record.deathsCivilians) }}</strong>
         </div>
         <div class="ucdp-sheet__stat">
           <span :title="record.sideA || t('Side A')">{{ record.sideA || t('Side A') }}</span>
-          <strong>{{ formatNumber(record.deathsA) }}</strong>
+          <strong>{{ record.sideA ? formatNumber(record.deathsA) : '—' }}</strong>
         </div>
         <div class="ucdp-sheet__stat">
           <span :title="record.sideB || t('Side B')">{{ record.sideB || t('Side B') }}</span>
-          <strong>{{ formatNumber(record.deathsB) }}</strong>
+          <strong>{{ record.sideB ? formatNumber(record.deathsB) : '—' }}</strong>
         </div>
-        <div class="ucdp-sheet__stat">
+        <div v-if="record.reportedQuantity > 1" class="ucdp-sheet__stat">
+          <span>{{ t('Reported acts') }}</span>
+          <strong>{{ formatNumber(record.reportedQuantity) }}</strong>
+        </div>
+        <div v-else class="ucdp-sheet__stat">
           <span>{{ t('Unknown') }}</span>
-          <strong>{{ formatNumber(record.deathsUnknown) }}</strong>
+          <strong>{{ record.sourceId === 'ucdp' ? formatNumber(record.deathsUnknown) : '—' }}</strong>
         </div>
         <div class="ucdp-sheet__stat">
           <span>{{ t('Precision (where / date)') }}</span>
@@ -166,7 +190,7 @@ const totalColumns = computed(() =>
         data-ucdp-raw
       >
         <summary>
-          {{ t('All UCDP GED columns ({count})', { count: formatNumber(totalColumns) }) }}
+          {{ t('All source columns ({count})', { count: formatNumber(totalColumns) }) }}
         </summary>
         <UiSearchField
           v-model="columnFilter"

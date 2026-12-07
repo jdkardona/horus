@@ -450,6 +450,8 @@ export class LayerPanel {
       ),
       timelineContainer:
         container?.ownerDocument?.getElementById?.('ucdp-timeline-host'),
+      sourcesContainer:
+        container?.ownerDocument?.getElementById?.('ucdp-sources-panel'),
       setLayerParams: this.setLayerParams,
     });
     this._mountRecentImagery();

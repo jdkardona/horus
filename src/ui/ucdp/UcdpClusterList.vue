@@ -114,26 +114,6 @@ function clearCluster() {
         </span>
       </div>
 
-      <div
-        class="ucdp-panel__filters"
-        role="group"
-        :aria-label="t('Type of violence')"
-      >
-        <button
-          v-for="vt in violenceTypes"
-          :key="vt.code"
-          type="button"
-          class="ucdp-type-chip"
-          :class="{ 'is-active': isTypeActive(vt.code) }"
-          :style="{ '--ucdp-color': vt.color }"
-          :aria-pressed="String(isTypeActive(vt.code))"
-          @click="toggleViolenceType(vt.code)"
-        >
-          <span class="ucdp-type-chip__dot" aria-hidden="true"></span>
-          <span>{{ t(vt.shortLabel) }}</span>
-        </button>
-      </div>
-
       <label v-if="departments.length" class="ucdp-panel__select-row">
         <span class="ucdp-panel__select-label">{{ t('Department') }}</span>
         <select
@@ -212,8 +192,19 @@ function clearCluster() {
               <span class="ucdp-event-row__date">{{
                 ev.dateStart || ev.year
               }}</span>
+              <span v-if="ev.sourceLabel" class="ucdp-source-badge">
+                {{ t(ev.sourceLabel) }}
+              </span>
               <span class="ucdp-event-row__deaths">
-                {{ formatNumber(ev.best ?? 0) }} {{ t('fatalities') }}
+                <template v-if="ev.sourceId === 'mindefensa-terrorismo'">
+                  {{ formatNumber(ev.reportedQuantity ?? 1) }} {{ t('acts') }}
+                </template>
+                <template v-else-if="ev.woundedCount > 0 && !(ev.best > 0)">
+                  {{ formatNumber(ev.woundedCount) }} {{ t('wounded') }}
+                </template>
+                <template v-else>
+                  {{ formatNumber(ev.best ?? 0) }} {{ t('fatalities') }}
+                </template>
               </span>
             </div>
 

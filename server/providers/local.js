@@ -40,6 +40,7 @@ import { acartiaProxy } from './acartia.js';
 import { cycloneProxy } from './cyclones.js';
 import { windProxy } from './wind.js';
 import { libraryProxy } from './library.js';
+import { conflictColombiaProxy } from './conflictColombia.js';
 import { layerCountsEndpoint } from './common/layerCounts.js';
 
 /**
@@ -103,6 +104,7 @@ function localProviderPlugins({
     newsProxy(),
     inaturalistProxy(),
     acartiaProxy(),
+    conflictColombiaProxy(),
     layerCountsEndpoint(countReaders),
     keySetupEndpoint(),
   ];

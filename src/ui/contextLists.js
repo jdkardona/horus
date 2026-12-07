@@ -8,7 +8,7 @@ import { LOCAL_ONLY_LAYER_METADATA } from '../data/localOnlyLayers.js';
 export const CONTEXT_LISTS = Object.freeze([
   Object.freeze({ id: 'weather', label: msg('Weather') }),
   Object.freeze({ id: 'news', label: msg('News') }),
-  Object.freeze({ id: 'ucdp-colombia', label: msg('UCDP') }),
+  Object.freeze({ id: 'ucdp-colombia', label: msg('Conflict') }),
   Object.freeze({ id: 'recent-imagery', label: msg('Imagery') }),
 ]);
 const LIST_IDS = new Set(CONTEXT_LISTS.map((list) => list.id));
