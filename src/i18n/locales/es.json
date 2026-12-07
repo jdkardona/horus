@@ -5043,5 +5043,8 @@
   "Updated: {date}": "Actualizado: {date}",
   "to {date}": "hasta {date}",
   "Reported acts: {count}": "Hechos reportados: {count}",
-  "acts": "hechos"
+  "acts": "hechos",
+  "CNMH · SIEVCAC Armed Actions": "CNMH · SIEVCAC Acciones Bélicas",
+  "Massacre (MinDefensa)": "Masacre (MinDefensa)",
+  "MinDefensa · Massacres": "MinDefensa · Masacres"
 }

@@ -16,7 +16,9 @@
 
 import { COLOMBIA_GEO_BOUNDS, normalizeUcdpColombiaCsv } from './records.js';
 import {
+  normalizeCnmhSievcacCsv,
   normalizeMindefensaFuerzaPublicaCsv,
+  normalizeMindefensaMasacresCsv,
   normalizeMindefensaTerrorismoCsv,
 } from './mindefensa.js';
 
@@ -26,6 +28,9 @@ export const DEFAULT_MINDEFENSA_TERRORISMO_URL =
   '/data/mindefensa-terrorismo.csv';
 export const DEFAULT_MINDEFENSA_FUERZA_PUBLICA_URL =
   '/data/mindefensa-fuerza-publica.csv';
+export const DEFAULT_MINDEFENSA_MASACRES_URL = '/data/mindefensa-masacres.csv';
+export const DEFAULT_CNMH_SIEVCAC_URL =
+  '/data/cnmh-sievcac-acciones-belicas.csv';
 export const DEFAULT_CONFLICT_MANIFEST_URL =
   '/data/conflict-colombia-sources.json';
 export const DEFAULT_CONFLICT_REFRESH_URL = '/api/conflict-colombia/refresh';
@@ -82,6 +87,8 @@ export function createUcdpColombiaSource({
   divipolaUrl,
   terrorismoUrl,
   fuerzaPublicaUrl,
+  masacresUrl,
+  cnmhSievcacUrl,
   manifestUrl,
   refreshUrl = DEFAULT_CONFLICT_REFRESH_URL,
   includeAuxiliary,
@@ -110,6 +117,18 @@ export function createUcdpColombiaSource({
       : useDefaultAux
         ? DEFAULT_MINDEFENSA_FUERZA_PUBLICA_URL
         : null;
+  const resolvedMasacres =
+    masacresUrl !== undefined
+      ? masacresUrl
+      : useDefaultAux
+        ? DEFAULT_MINDEFENSA_MASACRES_URL
+        : null;
+  const resolvedCnmhSievcac =
+    cnmhSievcacUrl !== undefined
+      ? cnmhSievcacUrl
+      : useDefaultAux
+        ? DEFAULT_CNMH_SIEVCAC_URL
+        : null;
   const resolvedManifest =
     manifestUrl !== undefined
       ? manifestUrl
@@ -132,14 +151,23 @@ export function createUcdpColombiaSource({
       return await response.text();
     });
 
-    const [ucdpCsv, divipola, manifest, terrorismoCsv, fuerzaPublicaCsv] =
-      await Promise.all([
-        ucdpPromise,
-        fetchOptionalJson(fetchImpl, resolvedDivipola, signal, cacheBust),
-        fetchOptionalJson(fetchImpl, resolvedManifest, signal, cacheBust),
-        fetchOptionalText(fetchImpl, resolvedTerrorismo, signal, cacheBust),
-        fetchOptionalText(fetchImpl, resolvedFuerzaPublica, signal, cacheBust),
-      ]);
+    const [
+      ucdpCsv,
+      divipola,
+      manifest,
+      terrorismoCsv,
+      fuerzaPublicaCsv,
+      masacresCsv,
+      cnmhSievcacCsv,
+    ] = await Promise.all([
+      ucdpPromise,
+      fetchOptionalJson(fetchImpl, resolvedDivipola, signal, cacheBust),
+      fetchOptionalJson(fetchImpl, resolvedManifest, signal, cacheBust),
+      fetchOptionalText(fetchImpl, resolvedTerrorismo, signal, cacheBust),
+      fetchOptionalText(fetchImpl, resolvedFuerzaPublica, signal, cacheBust),
+      fetchOptionalText(fetchImpl, resolvedMasacres, signal, cacheBust),
+      fetchOptionalText(fetchImpl, resolvedCnmhSievcac, signal, cacheBust),
+    ]);
 
     signal?.throwIfAborted();
 
@@ -159,11 +187,20 @@ export function createUcdpColombiaSource({
             bounds,
           })
         : null;
+    const masacresParsed =
+      masacresCsv && divipola
+        ? normalizeMindefensaMasacresCsv(masacresCsv, { divipola, bounds })
+        : null;
+    const cnmhParsed = cnmhSievcacCsv
+      ? normalizeCnmhSievcacCsv(cnmhSievcacCsv, { divipola, bounds })
+      : null;
 
     const allEvents = [
       ...ucdpParsed.events,
       ...(terrParsed?.events ?? []),
       ...(fpParsed?.events ?? []),
+      ...(masacresParsed?.events ?? []),
+      ...(cnmhParsed?.events ?? []),
     ];
 
     const manifestSources = manifest?.sources ?? {};
@@ -189,7 +226,9 @@ export function createUcdpColombiaSource({
         totalRows:
           ucdpParsed.stats.totalRows +
           (terrParsed?.stats.totalRows ?? 0) +
-          (fpParsed?.stats.totalRows ?? 0),
+          (fpParsed?.stats.totalRows ?? 0) +
+          (masacresParsed?.stats.totalRows ?? 0) +
+          (cnmhParsed?.stats.totalRows ?? 0),
       }),
       sourceMeta: Object.freeze({
         ucdp: buildMeta('ucdp', ucdpParsed),
@@ -198,6 +237,8 @@ export function createUcdpColombiaSource({
           'mindefensa-fuerza-publica',
           fpParsed,
         ),
+        'mindefensa-masacres': buildMeta('mindefensa-masacres', masacresParsed),
+        'cnmh-sievcac': buildMeta('cnmh-sievcac', cnmhParsed),
       }),
     };
 

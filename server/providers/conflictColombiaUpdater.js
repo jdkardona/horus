@@ -48,6 +48,25 @@ export const CONFLICT_SOURCE_SPECS = Object.freeze({
     sourceUrl: 'https://www.datos.gov.co/d/8rpn-wpty',
     dateColumn: 'fecha_hecho',
   }),
+  'mindefensa-masacres': Object.freeze({
+    id: 'mindefensa-masacres',
+    kind: 'socrata-csv',
+    resourceId: 'u8eq-92tb',
+    fileName: 'mindefensa-masacres.csv',
+    publicUrl: '/data/mindefensa-masacres.csv',
+    sourceUrl: 'https://www.datos.gov.co/d/u8eq-92tb',
+    dateColumn: 'fecha_hecho',
+  }),
+  'cnmh-sievcac': Object.freeze({
+    id: 'cnmh-sievcac',
+    kind: 'socrata-csv',
+    resourceId: '39qq-a72j',
+    fileName: 'cnmh-sievcac-acciones-belicas.csv',
+    publicUrl: '/data/cnmh-sievcac-acciones-belicas.csv',
+    sourceUrl: 'https://www.datos.gov.co/d/39qq-a72j',
+    orderBy: 'a_o DESC, mes DESC, d_a DESC',
+    splitDateColumns: Object.freeze({ year: 'a_o', month: 'mes', day: 'd_a' }),
+  }),
 });
 
 export const CONFLICT_SOURCE_IDS = Object.freeze(
@@ -109,7 +128,11 @@ async function writeAtomic(filePath, content) {
  * Scan CSV text quickly for row count and latest ISO `YYYY-MM-DD` date in the
  * named date column without loading external parsers.
  */
-export function inspectCsvMetadata(csvText, dateColumn) {
+export function inspectCsvMetadata(
+  csvText,
+  dateColumn,
+  splitDateColumns = null,
+) {
   if (typeof csvText !== 'string' || !csvText.trim()) {
     return { rows: 0, latestEventDate: null };
   }
@@ -119,14 +142,26 @@ export function inspectCsvMetadata(csvText, dateColumn) {
     .replace(/^\uFEFF/, '')
     .split(',')
     .map((h) => h.replace(/^"|"$/g, '').trim().toLowerCase());
-  const dateIdx = header.indexOf(String(dateColumn || '').toLowerCase());
+  const dateIdx = dateColumn
+    ? header.indexOf(String(dateColumn).toLowerCase())
+    : -1;
+  const yearIdx = splitDateColumns
+    ? header.indexOf(splitDateColumns.year.toLowerCase())
+    : -1;
+  const monthIdx = splitDateColumns
+    ? header.indexOf(splitDateColumns.month.toLowerCase())
+    : -1;
+  const dayIdx = splitDateColumns
+    ? header.indexOf(splitDateColumns.day.toLowerCase())
+    : -1;
+  const trackedIdx = new Set(
+    [0, dateIdx, yearIdx, monthIdx, dayIdx].filter((i) => i >= 0),
+  );
   const isoPattern = /(\d{4}-\d{2}-\d{2})/;
 
   let rows = 0;
   let latestEventDate = null;
 
-  // For RFC 4180 CSVs with embedded newlines (e.g. UCDP), count rows by
-  // matching lines that start with a new record rather than a quoted continuation.
   let inQuotes = false;
   let fieldIndex = 0;
   let currentField = '';
@@ -146,6 +181,22 @@ export function inspectCsvMetadata(csvText, dateColumn) {
       if (m && (!latestEventDate || m[1] > latestEventDate)) {
         latestEventDate = m[1];
       }
+    } else if (yearIdx >= 0 && monthIdx >= 0) {
+      const y = Number(rowFields[yearIdx]);
+      const m = Number(rowFields[monthIdx]);
+      const d = dayIdx >= 0 ? Number(rowFields[dayIdx]) : 1;
+      if (
+        Number.isInteger(y) &&
+        y >= 1950 &&
+        y <= 2100 &&
+        Number.isInteger(m) &&
+        m >= 1 &&
+        m <= 12
+      ) {
+        const safeDay = Number.isInteger(d) && d >= 1 && d <= 31 ? d : 1;
+        const iso = `${y}-${String(m).padStart(2, '0')}-${String(safeDay).padStart(2, '0')}`;
+        if (!latestEventDate || iso > latestEventDate) latestEventDate = iso;
+      }
     }
   };
 
@@ -154,12 +205,12 @@ export function inspectCsvMetadata(csvText, dateColumn) {
     if (inQuotes) {
       if (ch === '"') {
         if (csvText[i + 1] === '"') {
-          if (fieldIndex === dateIdx || isHeader) currentField += '"';
+          if (trackedIdx.has(fieldIndex) || isHeader) currentField += '"';
           i += 1;
         } else {
           inQuotes = false;
         }
-      } else if (fieldIndex === dateIdx || isHeader) {
+      } else if (trackedIdx.has(fieldIndex) || isHeader) {
         currentField += ch;
       }
       continue;
@@ -177,7 +228,7 @@ export function inspectCsvMetadata(csvText, dateColumn) {
       rowFields = [];
       currentField = '';
       fieldIndex = 0;
-    } else if (fieldIndex === dateIdx || isHeader || fieldIndex === 0) {
+    } else if (trackedIdx.has(fieldIndex) || isHeader) {
       currentField += ch;
     }
   }
@@ -267,7 +318,7 @@ export async function updateDivipolaCatalog({
   return manifest.divipola;
 }
 
-async function fetchSocrataCsv(resourceId, dateColumn, fetchImpl) {
+async function fetchSocrataCsv(resourceId, orderExpr, fetchImpl) {
   const chunks = [];
   let header = null;
   let offset = 0;
@@ -275,7 +326,7 @@ async function fetchSocrataCsv(resourceId, dateColumn, fetchImpl) {
   while (true) {
     const url =
       `https://www.datos.gov.co/resource/${resourceId}.csv` +
-      `?$limit=${SOCRATA_PAGE_SIZE}&$offset=${offset}&$order=${encodeURIComponent(dateColumn)}%20DESC`;
+      `?$limit=${SOCRATA_PAGE_SIZE}&$offset=${offset}&$order=${encodeURIComponent(orderExpr)}`;
     const res = await fetchImpl(url, { headers: { Accept: 'text/csv' } });
     if (!res.ok) {
       throw new Error(
@@ -348,18 +399,19 @@ export async function updateConflictSource(
 
   let csvText;
   if (spec.kind === 'socrata-csv') {
-    csvText = await fetchSocrataCsv(
-      spec.resourceId,
-      spec.dateColumn,
-      fetchImpl,
-    );
+    const orderExpr = spec.orderBy || `${spec.dateColumn} DESC`;
+    csvText = await fetchSocrataCsv(spec.resourceId, orderExpr, fetchImpl);
   } else if (spec.kind === 'hdx-ucdp') {
     csvText = await fetchHdxUcdpCsv(fetchImpl);
   } else {
     throw new Error(`Unsupported source kind: ${spec.kind}`);
   }
 
-  const meta = inspectCsvMetadata(csvText, spec.dateColumn);
+  const meta = inspectCsvMetadata(
+    csvText,
+    spec.dateColumn,
+    spec.splitDateColumns,
+  );
   if (meta.rows <= 0) {
     throw new Error(`Downloaded ${sourceId} CSV contained zero data rows`);
   }

@@ -74,7 +74,9 @@ export function conflictColombiaProxy({ dataDir, fetchImpl } = {}) {
         const manifest = await readSourcesManifest(dataDir);
         const needsDivipola =
           !manifest.divipola &&
-          targets.some((id) => id.startsWith('mindefensa-'));
+          targets.some(
+            (id) => id.startsWith('mindefensa-') || id === 'cnmh-sievcac',
+          );
         if (needsDivipola) {
           await updateDivipolaCatalog({ dataDir, fetchImpl });
         }

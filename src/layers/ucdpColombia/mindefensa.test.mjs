@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
+  normalizeCnmhSievcacCsv,
   normalizeMindefensaFuerzaPublicaCsv,
+  normalizeMindefensaMasacresCsv,
   normalizeMindefensaTerrorismoCsv,
 } from './mindefensa.js';
 import { militaryFatalitiesOf } from './model.js';
@@ -105,4 +107,26 @@ test('real local MinDefensa CSVs geocode 100% against public/data/colombia-divip
   assert.equal(terr.stats.excludedUngeocoded, 0);
   assert.equal(fp.stats.accepted, 17998);
   assert.equal(fp.stats.excludedUngeocoded, 0);
+
+  const masacresCsv = readFileSync(
+    new URL('../../../public/data/mindefensa-masacres.csv', import.meta.url),
+    'utf8',
+  );
+  const masacres = normalizeMindefensaMasacresCsv(masacresCsv, { divipola });
+  assert.equal(masacres.stats.accepted, 456);
+  assert.equal(masacres.stats.excludedUngeocoded, 0);
+  assert.ok(masacres.events[0].best > 0);
+  assert.equal(masacres.events[0].sourceId, 'mindefensa-masacres');
+
+  const cnmhCsv = readFileSync(
+    new URL(
+      '../../../public/data/cnmh-sievcac-acciones-belicas.csv',
+      import.meta.url,
+    ),
+    'utf8',
+  );
+  const cnmh = normalizeCnmhSievcacCsv(cnmhCsv, { divipola });
+  assert.ok(cnmh.stats.accepted > 38000);
+  assert.equal(cnmh.events[0].sourceId, 'cnmh-sievcac');
+  assert.ok(cnmh.events.some((e) => militaryFatalitiesOf(e) > 0));
 });

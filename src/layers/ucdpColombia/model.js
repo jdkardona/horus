@@ -55,6 +55,18 @@ export const CONFLICT_SOURCES = Object.freeze({
     shortLabel: 'MDN Forces',
     provider: 'Ministerio de Defensa Nacional',
   }),
+  'mindefensa-masacres': Object.freeze({
+    id: 'mindefensa-masacres',
+    label: 'MinDefensa · Massacres',
+    shortLabel: 'MDN Massacres',
+    provider: 'Ministerio de Defensa Nacional',
+  }),
+  'cnmh-sievcac': Object.freeze({
+    id: 'cnmh-sievcac',
+    label: 'CNMH · SIEVCAC Armed Actions',
+    shortLabel: 'CNMH SIEVCAC',
+    provider: 'Centro Nacional de Memoria Histórica',
+  }),
 });
 
 export const CONFLICT_ALL_SOURCE_IDS = Object.freeze(
@@ -371,6 +383,7 @@ export function filterEventsForPeriod(index, params) {
  */
 export function militaryFatalitiesOf(event) {
   if (!event) return 0;
+  if (Number.isFinite(event.militaryDeaths)) return event.militaryDeaths;
   if (/^government of\b/i.test(event.sideA || '')) return event.deathsA || 0;
   if (/^government of\b/i.test(event.sideB || '')) return event.deathsB || 0;
   return event.typeOfViolence === 1 ? event.deathsA || 0 : 0;

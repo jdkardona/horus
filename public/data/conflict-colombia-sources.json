@@ -28,6 +28,22 @@
       "updatedAt": "2026-12-07T17:42:49.590Z",
       "latestEventDate": "2026-10-31",
       "rows": 17998
+    },
+    "mindefensa-masacres": {
+      "id": "mindefensa-masacres",
+      "file": "/data/mindefensa-masacres.csv",
+      "sourceUrl": "https://www.datos.gov.co/d/u8eq-92tb",
+      "updatedAt": "2026-12-07T18:24:50.192Z",
+      "latestEventDate": "2026-10-26",
+      "rows": 456
+    },
+    "cnmh-sievcac": {
+      "id": "cnmh-sievcac",
+      "file": "/data/cnmh-sievcac-acciones-belicas.csv",
+      "sourceUrl": "https://www.datos.gov.co/d/39qq-a72j",
+      "updatedAt": "2026-12-07T18:24:56.726Z",
+      "latestEventDate": "2026-08-12",
+      "rows": 39804
     }
   }
 }
