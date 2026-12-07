@@ -178,12 +178,17 @@ function makeFakeContext() {
 test('createUcdpColombiaLayer loads data, drapes heatmap, clusters dynamically and keeps exact duplicates clustered on zoom', async () => {
   const parsed = normalizeUcdpColombiaCsv(TEST_CSV);
   const heatCalls = [];
+  const heatState = { show: null, opacity: null };
   const fakeHeat = () => ({
     setEvents(events) {
       heatCalls.push(events.map((e) => e.id));
     },
-    setShow() {},
-    setOpacity() {},
+    setShow(v) {
+      heatState.show = v;
+    },
+    setOpacity(v) {
+      heatState.opacity = v;
+    },
     rehome() {},
     destroy() {},
   });
@@ -214,12 +219,22 @@ test('createUcdpColombiaLayer loads data, drapes heatmap, clusters dynamically a
   assert.equal(layer.getStats().clusters, 1);
   assert.equal(layer.getStats().singles, 0);
   assert.equal(layer.getClusters()[0].count, 3);
+  assert.equal(heatState.show, true);
+  assert.ok(heatState.opacity > 0.5);
 
   setZoom(150_000, 40);
   assert.equal(layer.getStats().clusters, 1);
   assert.equal(layer.getStats().singles, 1);
   assert.deepEqual(layer.getClusters()[0].ids.sort(), ['1', '2']);
   assert.equal(layer.getClusters()[0].dominantType, 3);
+
+  // Close municipality/city zoom hides the heatmap completely; zooming out restores it.
+  setZoom(80_000, 80);
+  assert.equal(heatState.show, false);
+  assert.equal(heatState.opacity, 0);
+  setZoom(1_500_000, 4);
+  assert.equal(heatState.show, true);
+  assert.ok(heatState.opacity > 0.5);
 
   layer.setParams({
     mode: 'month',

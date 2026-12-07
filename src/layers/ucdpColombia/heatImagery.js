@@ -28,6 +28,35 @@ export const UCDP_HEAT_DEFAULTS = Object.freeze({
   opacity: 0.62,
 });
 
+/** Camera altitude range (meters) over which the heatmap smoothly fades out on zoom-in. */
+export const UCDP_HEAT_FADE_HEIGHTS = Object.freeze({
+  /** Below this altitude (city/municipality zoom), the heatmap hides completely. */
+  hideBelowM: 120_000,
+  /** Above this altitude (regional/national view), the heatmap uses full opacity. */
+  fullAboveM: 450_000,
+});
+
+/**
+ * Smooth zoom-based opacity multiplier in `[0, 1]` from camera altitude (meters).
+ * Returns `1` when altitude is unavailable so headless/stub renderers still show heat.
+ * @param {number|null|undefined} heightM
+ * @param {{hideBelowM?: number, fullAboveM?: number}} [range]
+ * @returns {number}
+ */
+export function heatZoomFactor(
+  heightM,
+  {
+    hideBelowM = UCDP_HEAT_FADE_HEIGHTS.hideBelowM,
+    fullAboveM = UCDP_HEAT_FADE_HEIGHTS.fullAboveM,
+  } = {},
+) {
+  if (!Number.isFinite(heightM)) return 1;
+  if (heightM <= hideBelowM) return 0;
+  if (heightM >= fullAboveM) return 1;
+  const t = (heightM - hideBelowM) / Math.max(1, fullAboveM - hideBelowM);
+  return t * t * (3 - 2 * t);
+}
+
 /**
  * Editorial colour ramp for conflict heat intensity `t` in `[0, 1]`:
  * transparent -> muted plum -> terracotta -> soft coral -> warm ochre -> cream core.

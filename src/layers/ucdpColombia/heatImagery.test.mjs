@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   UCDP_HEAT_BOUNDS,
+  UCDP_HEAT_FADE_HEIGHTS,
   UCDP_HEAT_IMAGERY_Z,
   buildColombiaHeatRaster,
   createColombiaHeatImagery,
+  heatZoomFactor,
 } from './heatImagery.js';
 
 test('buildColombiaHeatRaster paints blurred RGBA density inside Colombia bounds', () => {
@@ -98,4 +100,14 @@ test('createColombiaHeatImagery drapes, updates visibility/opacity, rehomes and 
   imagery.destroy();
   assert.equal(added[1].handle.removed, true);
   assert.equal(imagery.hasRaster(), false);
+});
+
+test('heatZoomFactor hides heatmap at city zoom and fades smoothly up to regional view', () => {
+  const { hideBelowM, fullAboveM } = UCDP_HEAT_FADE_HEIGHTS;
+  assert.equal(heatZoomFactor(null), 1);
+  assert.equal(heatZoomFactor(50_000), 0);
+  assert.equal(heatZoomFactor(hideBelowM), 0);
+  assert.equal(heatZoomFactor((hideBelowM + fullAboveM) / 2), 0.5);
+  assert.equal(heatZoomFactor(fullAboveM), 1);
+  assert.equal(heatZoomFactor(2_000_000), 1);
 });

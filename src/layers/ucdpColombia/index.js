@@ -61,6 +61,7 @@ import {
 import {
   UCDP_HEAT_DEFAULTS,
   createColombiaHeatImagery,
+  heatZoomFactor,
 } from './heatImagery.js';
 
 export * from './model.js';
@@ -119,6 +120,7 @@ export function createUcdpColombiaLayer({
   let _panel = null;
   let _imageryHost = null;
   let _mapStackOff = null;
+  let _cameraChangedOff = null;
   let _cameraMoveStartOff = null;
   let _cameraMoveEndOff = null;
   let _clickOff = null;
@@ -133,6 +135,8 @@ export function createUcdpColombiaLayer({
   let _lastUpdate = null;
   let _lastError = null;
   let _layerOpacity = 1;
+  let _lastHeatOpacity = null;
+  let _lastHeatShow = null;
 
   // Full loaded dataset & indices (O(1) Year and Year-Month lookups).
   let _columns = [];
@@ -164,6 +168,24 @@ export function createUcdpColombiaLayer({
   const requestRender = () =>
     _viewer && findFrame(_viewer)?.requestRender?.(UCDP_COLOMBIA_LAYER_ID);
 
+  function syncHeatVisibility({ requestFrame = false } = {}) {
+    if (!_heatImagery) return;
+    const heightM = _viewer ? findCamera(_viewer)?.pose?.()?.height : null;
+    const zoomFactor = heatZoomFactor(heightM);
+    const effectiveOpacity =
+      UCDP_HEAT_DEFAULTS.opacity * _layerOpacity * zoomFactor;
+    const shouldShow = _enabled && effectiveOpacity > 0.005;
+    const changed =
+      _lastHeatShow !== shouldShow ||
+      _lastHeatOpacity === null ||
+      Math.abs(_lastHeatOpacity - effectiveOpacity) > 0.002;
+    _lastHeatShow = shouldShow;
+    _lastHeatOpacity = effectiveOpacity;
+    _heatImagery.setOpacity(effectiveOpacity);
+    _heatImagery.setShow(shouldShow);
+    if (requestFrame && changed) requestRender();
+  }
+
   function ensureHeatImagery() {
     if (!_heatImagery) {
       _heatImagery = createHeatImageryImpl({
@@ -172,8 +194,7 @@ export function createUcdpColombiaLayer({
           kind: _imageryHost?.()?.kind ?? 'globe',
         }),
       });
-      _heatImagery.setOpacity(UCDP_HEAT_DEFAULTS.opacity * _layerOpacity);
-      _heatImagery.setShow(_enabled);
+      syncHeatVisibility();
     }
     return _heatImagery;
   }
@@ -576,7 +597,7 @@ export function createUcdpColombiaLayer({
     }
     if (_enabled && rebuildHeat) {
       ensureHeatImagery().setEvents(_periodEvents);
-      ensureHeatImagery().setShow(true);
+      syncHeatVisibility();
     }
     if (_enabled) {
       computeClusters({ resetHistory: resetClusters });
@@ -589,6 +610,15 @@ export function createUcdpColombiaLayer({
     if (!_viewer) return;
     const camera = findCamera(_viewer);
     if (!camera?.on) return;
+    if (!_cameraChangedOff) {
+      _cameraChangedOff = camera.on(
+        'changed',
+        () => {
+          if (_enabled) syncHeatVisibility({ requestFrame: true });
+        },
+        { threshold: 0.02 },
+      );
+    }
     if (!_cameraMoveStartOff) {
       _cameraMoveStartOff = camera.on('moveStart', () => {
         _cameraMoving = true;
@@ -598,7 +628,9 @@ export function createUcdpColombiaLayer({
     if (!_cameraMoveEndOff) {
       _cameraMoveEndOff = camera.on('moveEnd', () => {
         _cameraMoving = false;
-        if (!_enabled || !_periodEvents.length) return;
+        if (!_enabled) return;
+        syncHeatVisibility({ requestFrame: true });
+        if (!_periodEvents.length) return;
         computeClusters();
         renderMarkers();
       });
@@ -606,6 +638,8 @@ export function createUcdpColombiaLayer({
   }
 
   function removeCameraListeners() {
+    _cameraChangedOff?.();
+    _cameraChangedOff = null;
     _cameraMoveStartOff?.();
     _cameraMoveStartOff = null;
     _cameraMoveEndOff?.();
@@ -809,6 +843,8 @@ export function createUcdpColombiaLayer({
         _sets.icons.show = false;
         _sets.points.show = false;
       }
+      _lastHeatShow = false;
+      _lastHeatOpacity = null;
       _heatImagery?.setShow(false);
       overlayHost.clearSource(UCDP_COLOMBIA_OVERLAY_SOURCE_ID);
       overlayHost.setVisible(UCDP_COLOMBIA_OVERLAY_SOURCE_ID, false);
@@ -971,7 +1007,7 @@ export function createUcdpColombiaLayer({
       const next = Number.isFinite(alpha) ? Math.min(1, Math.max(0, alpha)) : 1;
       if (next === _layerOpacity) return;
       _layerOpacity = next;
-      _heatImagery?.setOpacity(UCDP_HEAT_DEFAULTS.opacity * _layerOpacity);
+      syncHeatVisibility();
       if (_enabled) renderMarkers();
     },
 
