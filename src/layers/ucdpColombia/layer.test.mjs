@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bindRenderer } from '../../render/rendererOf.js';
-import { createUcdpColombiaLayer } from './index.js';
+import {
+  UCDP_CLUSTER_PICK_PREFIX,
+  UCDP_EVENT_PICK_PREFIX,
+  createUcdpColombiaLayer,
+} from './index.js';
+import { UCDP_COLOMBIA_HOVER_SOURCE_ID } from './model.js';
 import { normalizeUcdpColombiaCsv } from './records.js';
 
 const TEST_CSV = [
@@ -14,11 +19,11 @@ const TEST_CSV = [
 
 function makeStubViewer() {
   const sets = new Map();
+  const moveStartListeners = new Set();
   const moveEndListeners = new Set();
   let eyeHeight = 2_000_000;
-  // Simple linear screen projection scaled by zoom so far view merges Cali + Medellín
-  // and close view separates them while keeping exact duplicates (Medellín #1 & #2) clustered.
   let pxPerDeg = 4;
+  let nextPickHit = null;
 
   const makeSet = (id) => {
     const record = { id, show: false, items: [], disposed: false };
@@ -54,13 +59,20 @@ function makeStubViewer() {
         height: eyeHeight,
       }),
       on(event, fn) {
-        if (event === 'moveEnd') moveEndListeners.add(fn);
-        return () => moveEndListeners.delete(fn);
+        if (event === 'moveStart') {
+          moveStartListeners.add(fn);
+          return () => moveStartListeners.delete(fn);
+        }
+        if (event === 'moveEnd') {
+          moveEndListeners.add(fn);
+          return () => moveEndListeners.delete(fn);
+        }
+        return () => {};
       },
     },
     query: {
+      pick: () => nextPickHit,
       project(pos) {
-        // Approximate lon/lat back from ECEF just enough to test screen-space separation
         const lon = Math.atan2(pos.y, pos.x) * (180 / Math.PI);
         const r = Math.hypot(pos.x, pos.y);
         const lat = Math.atan2(pos.z, r) * (180 / Math.PI);
@@ -84,10 +96,39 @@ function makeStubViewer() {
   return {
     viewer,
     sets,
+    setNextPick(hit) {
+      nextPickHit = hit;
+    },
+    triggerMoveStart() {
+      for (const fn of moveStartListeners) fn();
+    },
     setZoom(nextHeight, nextPxPerDeg) {
       eyeHeight = nextHeight;
       pxPerDeg = nextPxPerDeg;
       for (const fn of moveEndListeners) fn();
+    },
+  };
+}
+
+function makeFakeInput() {
+  const clickHandlers = new Set();
+  const moveHandlers = new Set();
+  return {
+    dispatcher: {
+      onClick(fn) {
+        clickHandlers.add(fn);
+        return () => clickHandlers.delete(fn);
+      },
+      onPointer(type, fn) {
+        if (type === 'move') moveHandlers.add(fn);
+        return () => moveHandlers.delete(fn);
+      },
+    },
+    fireClick(click) {
+      for (const fn of clickHandlers) fn(click);
+    },
+    fireMove(movement) {
+      for (const fn of moveHandlers) fn(movement);
     },
   };
 }
@@ -104,6 +145,32 @@ function makeOverlayHost() {
     },
     clearSource(id) {
       this.entries.set(id, []);
+    },
+  };
+}
+
+function makeFakeContext() {
+  const entities = new Map();
+  let selected = null;
+  let clearedLayers = [];
+  return {
+    entities,
+    get selected() {
+      return selected;
+    },
+    clearedLayers,
+    registerEntityContext(carrier, record) {
+      entities.set(record.id, { carrier, record });
+    },
+    selectEntityContext(carrier) {
+      selected = carrier;
+    },
+    clearSelectedEntityContextForLayer(layerId) {
+      clearedLayers.push(layerId);
+      selected = null;
+    },
+    getContextStore() {
+      return { entities };
     },
   };
 }
@@ -136,14 +203,11 @@ test('createUcdpColombiaLayer loads data, drapes heatmap, clusters dynamically a
   const ok = await layer.update(viewer);
   assert.equal(ok, true);
 
-  // Defaults to latest year (2004 -> 1 event: Bogotá)
   assert.equal(layer.getParams().mode, 'year');
   assert.equal(layer.getParams().year, 2004);
   assert.equal(layer.getStats().count, 1);
   assert.deepEqual(heatCalls.at(-1), ['4']);
 
-  // Switch to 2003 (3 events: 2 co-located in Medellín + 1 in Cali)
-  // At zoomed-out scale (pxPerDeg = 4), Medellín & Cali are ~12px apart (<24px range) -> 1 cluster of 3!
   layer.setParams({ mode: 'year', year: 2003 });
   assert.equal(layer.getStats().count, 3);
   assert.deepEqual(heatCalls.at(-1), ['1', '2', '3']);
@@ -151,15 +215,12 @@ test('createUcdpColombiaLayer loads data, drapes heatmap, clusters dynamically a
   assert.equal(layer.getStats().singles, 0);
   assert.equal(layer.getClusters()[0].count, 3);
 
-  // Zoom in (pxPerDeg = 40): Cali separates as solitary, while co-located Medellín events (#1 & #2) STAY clustered!
   setZoom(150_000, 40);
   assert.equal(layer.getStats().clusters, 1);
   assert.equal(layer.getStats().singles, 1);
   assert.deepEqual(layer.getClusters()[0].ids.sort(), ['1', '2']);
-  // Type 3 has 5 deaths vs Type 1 with 3 deaths -> dominantType is 3
   assert.equal(layer.getClusters()[0].dominantType, 3);
 
-  // Switch to Month mode (May 2003): 12-month bar series for 2003
   layer.setParams({
     mode: 'month',
     year: 2003,
@@ -174,5 +235,162 @@ test('createUcdpColombiaLayer loads data, drapes heatmap, clusters dynamically a
 
   layer.disable(viewer);
   assert.equal(layer.getRowControls(), null);
+  layer.destroy(viewer);
+});
+
+test('hover shows compact summary only for solitary events and clears on cluster or camera move', async () => {
+  const parsed = normalizeUcdpColombiaCsv(TEST_CSV);
+  const { viewer, sets, setNextPick, triggerMoveStart, setZoom } =
+    makeStubViewer();
+  const fakeInput = makeFakeInput();
+  const overlayHost = makeOverlayHost();
+  let clock = 1000;
+
+  const layer = createUcdpColombiaLayer({
+    source: { getSnapshot: async () => parsed },
+    overlayHost,
+    input: () => fakeInput.dispatcher,
+    now: () => clock,
+    createHeatImageryImpl: () => ({
+      setEvents() {},
+      setShow() {},
+      setOpacity() {},
+      rehome() {},
+      destroy() {},
+    }),
+  });
+
+  layer.init(viewer);
+  layer.enable(viewer);
+  await layer.update(viewer);
+  layer.setParams({ mode: 'year', year: 2003 });
+  setZoom(150_000, 40); // Cali (#3) is solitary; Medellín (#1, #2) is clustered.
+
+  const pointsSetId = [...sets.keys()].find((id) => id.endsWith(':points'));
+  const cluster = layer.getClusters()[0];
+
+  // Hover solitary event #3 -> shows hover card in overlayHost.
+  setNextPick({
+    set: pointsSetId,
+    id: `${UCDP_EVENT_PICK_PREFIX}3`,
+    surface: false,
+  });
+  fakeInput.fireMove({ pickPosition: { x: 100, y: 100 } });
+  const hoverEntries = overlayHost.entries.get(UCDP_COLOMBIA_HOVER_SOURCE_ID);
+  assert.equal(hoverEntries.length, 1);
+  assert.match(hoverEntries[0].title, /Cali/);
+
+  // Hover cluster -> clears hover card (clusters never get solitary hover cards).
+  clock += 200;
+  setNextPick({
+    set: pointsSetId,
+    id: `${UCDP_CLUSTER_PICK_PREFIX}${cluster.id}`,
+    surface: false,
+  });
+  fakeInput.fireMove({ pickPosition: { x: 120, y: 120 } });
+  assert.deepEqual(overlayHost.entries.get(UCDP_COLOMBIA_HOVER_SOURCE_ID), []);
+
+  // Hover solitary again, then camera moveStart clears hover immediately.
+  clock += 200;
+  setNextPick({
+    set: pointsSetId,
+    id: `${UCDP_EVENT_PICK_PREFIX}3`,
+    surface: false,
+  });
+  fakeInput.fireMove({ pickPosition: { x: 100, y: 100 } });
+  assert.equal(
+    overlayHost.entries.get(UCDP_COLOMBIA_HOVER_SOURCE_ID).length,
+    1,
+  );
+  triggerMoveStart();
+  assert.deepEqual(overlayHost.entries.get(UCDP_COLOMBIA_HOVER_SOURCE_ID), []);
+
+  layer.destroy(viewer);
+});
+
+test('clicking a solitary event opens its Context record, while clicking a cluster opens the sorted cluster list', async () => {
+  const parsed = normalizeUcdpColombiaCsv(TEST_CSV);
+  const { viewer, sets, setZoom } = makeStubViewer();
+  const fakeInput = makeFakeInput();
+  const overlayHost = makeOverlayHost();
+  const fakeContext = makeFakeContext();
+  let clusterListOpened = 0;
+  let cardRevealed = 0;
+
+  const layer = createUcdpColombiaLayer({
+    source: { getSnapshot: async () => parsed },
+    overlayHost,
+    input: () => fakeInput.dispatcher,
+    context: fakeContext,
+    showClusterList: () => {
+      clusterListOpened += 1;
+    },
+    revealEventCard: () => {
+      cardRevealed += 1;
+    },
+    createHeatImageryImpl: () => ({
+      setEvents() {},
+      setShow() {},
+      setOpacity() {},
+      rehome() {},
+      destroy() {},
+    }),
+  });
+
+  layer.init(viewer);
+  layer.enable(viewer);
+  await layer.update(viewer);
+  layer.setParams({ mode: 'year', year: 2003 });
+  setZoom(150_000, 40);
+
+  const pointsSetId = [...sets.keys()].find((id) => id.endsWith(':points'));
+  const cluster = layer.getClusters()[0];
+
+  // recordIdForPick distinguishes solitary events from clusters.
+  assert.equal(layer.recordIdForPick(`${UCDP_EVENT_PICK_PREFIX}3`), '3');
+  assert.equal(
+    layer.recordIdForPick(`${UCDP_CLUSTER_PICK_PREFIX}${cluster.id}`),
+    null,
+  );
+
+  // Click solitary event #3 -> selects in Context and reveals card.
+  fakeInput.fireClick({
+    gesture: { travelPx: 1, durationMs: 80 },
+    topHit: {
+      set: pointsSetId,
+      id: `${UCDP_EVENT_PICK_PREFIX}3`,
+      surface: false,
+    },
+  });
+  assert.equal(layer.isSelected('3'), true);
+  assert.equal(cardRevealed, 1);
+  assert.ok(fakeContext.selected);
+
+  // Click Medellín co-located cluster (#1 and #2) -> opens sorted cluster list (newest first: #2 then #1).
+  fakeInput.fireClick({
+    gesture: { travelPx: 0, durationMs: 60 },
+    topHit: {
+      set: pointsSetId,
+      id: `${UCDP_CLUSTER_PICK_PREFIX}${cluster.id}`,
+      surface: false,
+      meta: { kind: 'cluster', eventIds: cluster.ids },
+    },
+  });
+  assert.equal(clusterListOpened, 1);
+  assert.equal(layer.isSelected('3'), false);
+  const listed = layer.getRowControls().ucdp.clusterEvents;
+  assert.deepEqual(
+    listed.map((ev) => ev.id),
+    ['2', '1'],
+  );
+
+  // Clean click on empty ground clears selection.
+  fakeInput.fireClick({
+    gesture: { travelPx: 0, durationMs: 50 },
+    topHit: null,
+    hit: null,
+  });
+  assert.equal(layer.getRowControls().ucdp.clusterEvents.length, 0);
+
   layer.destroy(viewer);
 });

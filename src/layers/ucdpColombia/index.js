@@ -4,6 +4,13 @@
  * GED data. Renders a blurred Colombia-bounded heatmap via `globe.imagery`
  * underneath dynamic screen-space clusters (`src/geo/screenCluster.js`) and
  * distinct `type_of_violence` event markers via the neutral renderer draw port.
+ *
+ * Interaction:
+ *  - Hover over a solitary event shows a compact summary via `overlayHost`
+ *    (throttled, paused during camera motion; clusters do not show hover cards).
+ *  - Click on a solitary event selects it in the shared Context store.
+ *  - Click on a cluster (including exact duplicate coordinates) opens the
+ *    selectable member list in `CONTEXT`.
  */
 
 import { fromDegrees } from '../../geo/ellipsoid.js';
@@ -17,6 +24,14 @@ import {
   findGlobe,
   findQuery,
 } from '../../render/rendererOf.js';
+import {
+  SELECTED_CARD_SOURCE_OPTIONS,
+  selectedCard,
+} from '../../overlays/worldOverlayTokens.js';
+import {
+  isTrackingClickGesture,
+  isTrackingSelectionGesture,
+} from '../../data/trackingClickGesture.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { msg } from '../../i18n/marker.js';
 import {
@@ -27,6 +42,7 @@ import {
   UCDP_VIOLENCE_TYPES,
   buildTemporalIndex,
   buildTimelineSeries,
+  describeHoverSummary,
   dominantViolenceType,
   eventHeadline,
   filterEventsForPeriod,
@@ -50,11 +66,12 @@ import {
 export * from './model.js';
 export { createUcdpColombiaSource } from './source.js';
 
-const EVENT_PICK_PREFIX = `${UCDP_COLOMBIA_PICK_PREFIX}event:`;
-const CLUSTER_PICK_PREFIX = `${UCDP_COLOMBIA_PICK_PREFIX}cluster:`;
+export const UCDP_EVENT_PICK_PREFIX = `${UCDP_COLOMBIA_PICK_PREFIX}event:`;
+export const UCDP_CLUSTER_PICK_PREFIX = `${UCDP_COLOMBIA_PICK_PREFIX}cluster:`;
 const MARKER_PIXEL_SIZE = 24;
 const CLUSTER_PIXEL_RANGE = 24;
 const CLUSTER_MINIMUM_SIZE = 2;
+const HOVER_PICK_THROTTLE_MS = 90;
 const OVER_TERRAIN = Number.POSITIVE_INFINITY;
 
 let instances = 0;
@@ -69,7 +86,10 @@ let instances = 0;
  * @param {object} [options.context] Shared entity context store.
  * @param {{isPointerFree: () => boolean}} [options.pointer]
  * @param {{requestWorldFocus?: Function}} [options.focus]
+ * @param {() => void} [options.showClusterList] Opens the cluster list in CONTEXT.
+ * @param {() => void} [options.revealEventCard] Reveals the selected event card in CONTEXT.
  * @param {object} [options.text] Localized formatters.
+ * @param {() => number} [options.now] Clock for hover throttle (injectable for tests).
  * @param {typeof createColombiaHeatImagery} [options.createHeatImageryImpl]
  */
 export function createUcdpColombiaLayer({
@@ -80,7 +100,10 @@ export function createUcdpColombiaLayer({
   context = null,
   pointer = null,
   focus = null,
+  showClusterList = null,
+  revealEventCard = null,
   text = undefined,
+  now = () => Date.now(),
   createHeatImageryImpl = createColombiaHeatImagery,
 } = {}) {
   if (typeof source?.getSnapshot !== 'function') {
@@ -96,12 +119,17 @@ export function createUcdpColombiaLayer({
   let _panel = null;
   let _imageryHost = null;
   let _mapStackOff = null;
+  let _cameraMoveStartOff = null;
   let _cameraMoveEndOff = null;
+  let _clickOff = null;
+  let _moveOff = null;
   let _request = null;
 
   let _enabled = false;
   let _destroyed = false;
   let _loading = false;
+  let _cameraMoving = false;
+  let _lastHoverPickAt = -Infinity;
   let _lastUpdate = null;
   let _lastError = null;
   let _layerOpacity = 1;
@@ -125,7 +153,7 @@ export function createUcdpColombiaLayer({
   let _clusterById = new Map();
   let _singleIds = [];
 
-  // Selection state (wired to full hover/click/CONTEXT flows in Phases 3-4).
+  // Selection and hover state.
   let _selectedEventId = null;
   let _selectedClusterId = null;
   let _selectedClusterIds = [];
@@ -157,6 +185,23 @@ export function createUcdpColombiaLayer({
       _positionById.set(event.id, pos);
     }
     return pos;
+  }
+
+  function isOwnHit(hit) {
+    if (!hit || hit.surface || !_sets) return false;
+    return hit.set === _sets.icons.id || hit.set === _sets.points.id;
+  }
+
+  function eventIdFromHit(hit) {
+    if (!isOwnHit(hit) || typeof hit.id !== 'string') return null;
+    if (!hit.id.startsWith(UCDP_EVENT_PICK_PREFIX)) return null;
+    return hit.id.slice(UCDP_EVENT_PICK_PREFIX.length) || null;
+  }
+
+  function clusterIdFromHit(hit) {
+    if (!isOwnHit(hit) || typeof hit.id !== 'string') return null;
+    if (!hit.id.startsWith(UCDP_CLUSTER_PICK_PREFIX)) return null;
+    return hit.id.slice(UCDP_CLUSTER_PICK_PREFIX.length) || null;
   }
 
   /**
@@ -250,6 +295,9 @@ export function createUcdpColombiaLayer({
     }
 
     _clusterById = new Map(_clusters.map((cluster) => [cluster.id, cluster]));
+    if (_hoveredEventId && !_singleIds.includes(_hoveredEventId)) {
+      clearHover({ repaint: false });
+    }
   }
 
   /** Push clustered badges and solitary event markers to the renderer draw sets. */
@@ -264,8 +312,12 @@ export function createUcdpColombiaLayer({
       const isSelected = event.id === _selectedEventId;
       const isHovered = event.id === _hoveredEventId;
       const pos = positionOf(event);
-      const id = `${EVENT_PICK_PREFIX}${event.id}`;
-      const size = isSelected ? MARKER_PIXEL_SIZE + 4 : MARKER_PIXEL_SIZE;
+      const id = `${UCDP_EVENT_PICK_PREFIX}${event.id}`;
+      const size = isSelected
+        ? MARKER_PIXEL_SIZE + 4
+        : isHovered
+          ? MARKER_PIXEL_SIZE + 2
+          : MARKER_PIXEL_SIZE;
       const sprite = eventMarkerSprite({
         typeOfViolence: event.typeOfViolence,
         selected: isSelected,
@@ -298,8 +350,12 @@ export function createUcdpColombiaLayer({
           height: 'clampGround',
           pixelSize: size,
           color: [...type.rgba.slice(0, 3), _layerOpacity],
-          outlineColor: isSelected ? [0, 0.83, 1, 1] : [0, 0, 0, 0.85],
-          outlineWidth: isSelected ? 3 : 1.5,
+          outlineColor: isSelected
+            ? [0, 0.83, 1, 1]
+            : isHovered
+              ? [1, 1, 1, 1]
+              : [0, 0, 0, 0.85],
+          outlineWidth: isSelected ? 3 : isHovered ? 2.2 : 1.5,
           disableDepthTest: OVER_TERRAIN,
           meta,
         });
@@ -310,7 +366,7 @@ export function createUcdpColombiaLayer({
       const cluster = _clusters[i];
       const isSelected = cluster.id === _selectedClusterId;
       const size = clusterPixelSize(cluster.count);
-      const id = `${CLUSTER_PICK_PREFIX}${cluster.id}`;
+      const id = `${UCDP_CLUSTER_PICK_PREFIX}${cluster.id}`;
       const sprite = clusterBadgeSprite({
         count: cluster.count,
         dominantType: cluster.dominantType,
@@ -358,6 +414,154 @@ export function createUcdpColombiaLayer({
     requestRender();
   }
 
+  /** Publish a compact hover card over a solitary event in `overlayHost`. */
+  function publishHover(event) {
+    const summary = describeHoverSummary(event, text);
+    const card = selectedCard({
+      id: `ucdp-hover:${event.id}`,
+      interactive: false,
+      stateless: true,
+      title: summary.title,
+      details: summary.details,
+      accent: summary.accent,
+      position: positionOf(event),
+      gapPx: 16,
+    });
+    overlayHost.setEntries(
+      UCDP_COLOMBIA_HOVER_SOURCE_ID,
+      [card],
+      SELECTED_CARD_SOURCE_OPTIONS,
+    );
+    overlayHost.setVisible(UCDP_COLOMBIA_HOVER_SOURCE_ID, true);
+  }
+
+  function clearHover({ repaint = true } = {}) {
+    if (!_hoveredEventId) return;
+    _hoveredEventId = null;
+    overlayHost.setEntries(
+      UCDP_COLOMBIA_HOVER_SOURCE_ID,
+      [],
+      SELECTED_CARD_SOURCE_OPTIONS,
+    );
+    if (repaint && _enabled) renderMarkers();
+  }
+
+  /**
+   * Throttled pointer-move handler: shows a summary card ONLY when pointing
+   * at a solitary event icon. Clusters and empty space clear any hover card.
+   */
+  function handleHoverMove(movement) {
+    if (
+      !_enabled ||
+      _destroyed ||
+      _cameraMoving ||
+      (pointer && !pointer.isPointerFree())
+    ) {
+      clearHover();
+      return;
+    }
+    const pos = movement?.pickPosition ?? movement?.endPosition;
+    if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return;
+
+    const currentMs = now();
+    if (currentMs - _lastHoverPickAt < HOVER_PICK_THROTTLE_MS) return;
+    _lastHoverPickAt = currentMs;
+
+    const query = _viewer ? findQuery(_viewer) : null;
+    if (!query?.pick) return;
+    let hit = null;
+    try {
+      hit = query.pick(pos.x, pos.y);
+    } catch {
+      hit = null;
+    }
+    const eventId = eventIdFromHit(hit);
+    const event = eventId ? _periodEventById.get(eventId) : null;
+    if (!event) {
+      clearHover();
+      return;
+    }
+    if (_hoveredEventId === event.id) return;
+    _hoveredEventId = event.id;
+    publishHover(event);
+    renderMarkers();
+  }
+
+  /** Sort cluster members newest first, then highest `best` fatalities first. */
+  function sortClusterIds(ids) {
+    return [...new Set(ids)]
+      .map((id) => _periodEventById.get(id))
+      .filter(Boolean)
+      .sort(
+        (a, b) =>
+          (b.timeMs ?? 0) - (a.timeMs ?? 0) ||
+          (b.best ?? 0) - (a.best ?? 0) ||
+          a.id.localeCompare(b.id),
+      )
+      .map((ev) => ev.id);
+  }
+
+  /**
+   * Handle globe clicks:
+   *  - Solitary event -> select in Context and reveal its technical card.
+   *  - Cluster (or exact duplicate coordinates) -> publish sorted member list
+   *    and open the selectable list in `CONTEXT`.
+   *  - Clean click on empty space -> clear selection.
+   */
+  function handleClick(click) {
+    if (
+      !_enabled ||
+      _destroyed ||
+      (pointer && !pointer.isPointerFree()) ||
+      !isTrackingSelectionGesture(click?.gesture)
+    ) {
+      return;
+    }
+    const topCard = picking?.clickCard?.(click);
+    if (topCard) return;
+
+    const hit = click.topHit ?? click.hit;
+    const eventId = eventIdFromHit(hit);
+    if (eventId && _periodEventById.has(eventId)) {
+      clearHover({ repaint: false });
+      _selectedClusterId = null;
+      _selectedClusterIds = [];
+      selectEvent(eventId, { center: false, reveal: true });
+      return;
+    }
+
+    const clusterId = clusterIdFromHit(hit);
+    if (clusterId) {
+      const cluster = _clusterById.get(clusterId);
+      const rawIds = cluster?.ids ?? hit?.meta?.eventIds ?? [];
+      const sortedIds = sortClusterIds(rawIds);
+      if (!sortedIds.length) return;
+      clearHover({ repaint: false });
+      if (_selectedEventId && !sortedIds.includes(_selectedEventId)) {
+        _selectedEventId = null;
+        clearContext();
+      }
+      _selectedClusterId = cluster?.id ?? clusterId;
+      _selectedClusterIds = sortedIds;
+      renderMarkers();
+      notifyPanel();
+      showClusterList?.();
+      return;
+    }
+
+    const pickId = picking?.resolvePickId?.(hit) ?? hit?.id ?? null;
+    if (
+      pickId &&
+      picking?.isOwnedByOtherLayer?.(UCDP_COLOMBIA_LAYER_ID, pickId)
+    ) {
+      return;
+    }
+    if (isTrackingClickGesture(click?.gesture)) {
+      clearHover({ repaint: false });
+      clearSelection();
+    }
+  }
+
   /** Re-slice active period events, rebuild heatmap, re-cluster and repaint. */
   function rebuildView({ rebuildHeat = true, resetClusters = false } = {}) {
     _periodEvents = filterEventsForPeriod(_index, _params);
@@ -366,6 +570,9 @@ export function createUcdpColombiaLayer({
 
     if (_selectedEventId && !_periodEventById.has(_selectedEventId)) {
       clearSelection();
+    }
+    if (_hoveredEventId && !_periodEventById.has(_hoveredEventId)) {
+      clearHover({ repaint: false });
     }
     if (_enabled && rebuildHeat) {
       ensureHeatImagery().setEvents(_periodEvents);
@@ -378,34 +585,71 @@ export function createUcdpColombiaLayer({
     notifyPanel();
   }
 
-  function installCameraListener() {
-    if (_cameraMoveEndOff || !_viewer) return;
+  function installCameraListeners() {
+    if (!_viewer) return;
     const camera = findCamera(_viewer);
     if (!camera?.on) return;
-    _cameraMoveEndOff = camera.on('moveEnd', () => {
-      if (!_enabled || !_periodEvents.length) return;
-      computeClusters();
-      renderMarkers();
-    });
+    if (!_cameraMoveStartOff) {
+      _cameraMoveStartOff = camera.on('moveStart', () => {
+        _cameraMoving = true;
+        clearHover();
+      });
+    }
+    if (!_cameraMoveEndOff) {
+      _cameraMoveEndOff = camera.on('moveEnd', () => {
+        _cameraMoving = false;
+        if (!_enabled || !_periodEvents.length) return;
+        computeClusters();
+        renderMarkers();
+      });
+    }
   }
 
-  function removeCameraListener() {
+  function removeCameraListeners() {
+    _cameraMoveStartOff?.();
+    _cameraMoveStartOff = null;
     _cameraMoveEndOff?.();
     _cameraMoveEndOff = null;
+    _cameraMoving = false;
+  }
+
+  function installInputListeners() {
+    if (!input || !_viewer) return;
+    let dispatcher = null;
+    try {
+      dispatcher = input(_viewer) ?? null;
+    } catch {
+      dispatcher = null;
+    }
+    if (!dispatcher) return;
+    if (!_clickOff && typeof dispatcher.onClick === 'function') {
+      _clickOff = dispatcher.onClick(handleClick);
+    }
+    if (!_moveOff && typeof dispatcher.onPointer === 'function') {
+      _moveOff = dispatcher.onPointer('move', handleHoverMove);
+    }
+  }
+
+  function removeInputListeners() {
+    _clickOff?.();
+    _clickOff = null;
+    _moveOff?.();
+    _moveOff = null;
+    _lastHoverPickAt = -Infinity;
   }
 
   function resolveEvent(id) {
     const key = String(id ?? '');
     if (_eventById.has(key)) return _eventById.get(key);
-    if (key.startsWith(EVENT_PICK_PREFIX)) {
-      return _eventById.get(key.slice(EVENT_PICK_PREFIX.length)) ?? null;
+    if (key.startsWith(UCDP_EVENT_PICK_PREFIX)) {
+      return _eventById.get(key.slice(UCDP_EVENT_PICK_PREFIX.length)) ?? null;
     }
     return null;
   }
 
   function publishContext(event, select = false) {
     if (!context || !event) return;
-    const id = `${EVENT_PICK_PREFIX}${event.id}`;
+    const id = `${UCDP_EVENT_PICK_PREFIX}${event.id}`;
     try {
       if (_contextId && _contextId !== id) {
         context.getContextStore().entities.delete(_contextId);
@@ -457,17 +701,18 @@ export function createUcdpColombiaLayer({
     }
   }
 
-  function selectEvent(eventId, { center = true } = {}) {
+  function selectEvent(eventId, { center = true, reveal = false } = {}) {
     const event = resolveEvent(eventId);
     if (!_enabled || !event) return false;
     _selectedEventId = event.id;
     publishContext(event, true);
     renderMarkers();
     notifyPanel();
+    if (reveal) revealEventCard?.();
     if (center) {
       focus?.requestWorldFocus?.({
         kind: 'ucdp-event',
-        id: `${EVENT_PICK_PREFIX}${event.id}`,
+        id: `${UCDP_EVENT_PICK_PREFIX}${event.id}`,
         label: eventHeadline(event),
         position: positionOf(event),
         rangeM: 35_000,
@@ -544,7 +789,8 @@ export function createUcdpColombiaLayer({
         UCDP_COLOMBIA_LAYER_ID,
         (id) => _enabled && String(id).startsWith(UCDP_COLOMBIA_PICK_PREFIX),
       );
-      installCameraListener();
+      installCameraListeners();
+      installInputListeners();
       if (_index.events.length > 0) {
         rebuildView({ rebuildHeat: true, resetClusters: true });
       }
@@ -554,10 +800,11 @@ export function createUcdpColombiaLayer({
       _request?.abort();
       _request = null;
       _enabled = false;
-      removeCameraListener();
+      removeCameraListeners();
+      removeInputListeners();
       picking?.unregisterPickOwner?.(UCDP_COLOMBIA_LAYER_ID);
+      clearHover({ repaint: false });
       clearSelection();
-      _hoveredEventId = null;
       if (_sets) {
         _sets.icons.show = false;
         _sets.points.show = false;
@@ -622,10 +869,12 @@ export function createUcdpColombiaLayer({
       _request?.abort();
       _request = null;
       _enabled = false;
-      removeCameraListener();
+      removeCameraListeners();
+      removeInputListeners();
       _mapStackOff?.();
       _mapStackOff = null;
       picking?.unregisterPickOwner?.(UCDP_COLOMBIA_LAYER_ID);
+      clearHover({ repaint: false });
       clearSelection();
       _heatImagery?.destroy();
       _heatImagery = null;
@@ -651,6 +900,31 @@ export function createUcdpColombiaLayer({
       _lastError = null;
     },
 
+    /**
+     * Map a globe pick id to its Context record id: solitary events resolve to
+     * their bare UCDP event id, while cluster badges return `null` so Context's
+     * generic click bridge yields to our cluster-list workflow.
+     */
+    recordIdForPick(pickId) {
+      if (typeof pickId !== 'string') return null;
+      if (pickId.startsWith(UCDP_EVENT_PICK_PREFIX)) {
+        return pickId.slice(UCDP_EVENT_PICK_PREFIX.length) || null;
+      }
+      return null;
+    },
+
+    /** Lookup helper used by `resolvePickedContext` for entity descriptors. */
+    findByQuery(id) {
+      const event = resolveEvent(id);
+      if (!event) return null;
+      return {
+        id: event.id,
+        name: eventHeadline(event),
+        latitude: event.lat,
+        longitude: event.lon,
+      };
+    },
+
     getParams() {
       return {
         ..._params,
@@ -661,18 +935,18 @@ export function createUcdpColombiaLayer({
     setParams(next = {}) {
       if (!next || typeof next !== 'object') return false;
       if (next.clear === true) {
+        clearHover({ repaint: false });
         clearSelection();
         return true;
       }
       if (typeof next.selectEventId === 'string') {
         return selectEvent(next.selectEventId, {
           center: next.focus !== false,
+          reveal: next.reveal === true,
         });
       }
       if (Array.isArray(next.selectClusterIds)) {
-        _selectedClusterIds = next.selectClusterIds.filter((id) =>
-          _periodEventById.has(id),
-        );
+        _selectedClusterIds = sortClusterIds(next.selectClusterIds);
         _selectedClusterId =
           typeof next.clusterId === 'string' ? next.clusterId : null;
         if (_enabled) {

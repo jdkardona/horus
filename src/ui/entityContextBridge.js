@@ -81,6 +81,7 @@ const CARD_HELD_SELECTIONS = new Set([
   'fire-perimeters',
   'local-firms',
   'weather-cyclones',
+  'ucdp-colombia',
 ]);
 
 /** Camera distance (m) that frames an item of each kind. */
@@ -109,6 +110,7 @@ const FRAME_RANGE = Object.freeze({
   'bike station': 1_200,
   // A plate reader is a pole at a junction: close enough to see its view.
   'plate reader': 700,
+  'conflict event': 35_000,
 });
 const DEFAULT_RANGE = 8_000;
 /** Closest framing (m) of a point item with no height known under it. */
@@ -1871,6 +1873,7 @@ export function installEntityContext({
     const prefix = {
       earthquakes: 'earthquake:',
       'fire-perimeters': 'perimeter:',
+      'ucdp-colombia': 'ucdp-colombia:event:',
     }[record.layerId];
     const bare = (value) => {
       const key = String(value ?? '');

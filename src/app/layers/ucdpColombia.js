@@ -7,6 +7,7 @@ import {
   cockpitHoldsCamera,
   isPointerFree,
 } from '../../data/inputOwnership.js';
+import { CONTEXT_SHOW_VIEW_EVENT } from '../../ui/contextEvents.js';
 import { requestWorldFocus } from '../../worldFocus.js';
 import { t } from '../../i18n/index.js';
 
@@ -24,6 +25,18 @@ export function createApplicationUcdpColombia(options) {
       isPointerFree: () => isPointerFree() && !cockpitHoldsCamera(),
     },
     focus: { requestWorldFocus },
+    showClusterList: () =>
+      globalThis.dispatchEvent?.(
+        new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, {
+          detail: { list: 'ucdp-colombia' },
+        }),
+      ),
+    revealEventCard: () =>
+      globalThis.dispatchEvent?.(
+        new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, {
+          detail: { inspect: true, card: true },
+        }),
+      ),
     text: { t },
     ...options,
   });
