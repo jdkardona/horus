@@ -58,7 +58,10 @@
   color: var(--text-secondary, rgba(232, 234, 237, 0.72));
   font-size: 11px;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    color 0.15s ease;
 }
 
 .ucdp-type-chip.is-active {
@@ -150,7 +153,9 @@
   color: var(--text-primary, #e8eaed);
   text-align: start;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .ucdp-event-row:hover {
@@ -345,4 +350,333 @@
   color: var(--text-primary, #e8eaed);
   word-break: break-word;
   white-space: pre-wrap;
+}
+
+/* ── Floating UCDP Temporal Bar & Synchronized Bar Chart ────────────── */
+:root {
+  --world-timeline-base-lift: 0px;
+}
+
+/* Fallback lifts when JS measurement is unavailable (e.g. first paint / SSR).
+   When mounted in a browser, UcdpTimelineBar measures its exact rendered
+   height + clearance gap and writes `--ucdp-timeline-lift` inline on `html`,
+   which overrides these stylesheet fallbacks and inherits into `body`. */
+html.has-ucdp-timeline {
+  --ucdp-timeline-lift: 184px;
+}
+
+html.has-ucdp-timeline.has-ucdp-timeline-compact {
+  --ucdp-timeline-lift: 100px;
+}
+
+html.has-world-timeline body {
+  --world-timeline-base-lift: 66px;
+}
+
+html.has-world-timeline body.mobile-shell {
+  --world-timeline-base-lift: 80px;
+}
+
+/* Match and outrank world-timeline.css's `body:is(.has-world-timeline *, #world-timeline)`
+   without `!important`, so clean-view, recording, and cockpit modes still collapse
+   `--world-timeline-lift` to `0px !important`. */
+html.has-ucdp-timeline body:is(.has-ucdp-timeline *, #ucdp-timeline) {
+  --world-timeline-lift: calc(
+    var(--world-timeline-base-lift, 0px) + var(--ucdp-timeline-lift, 184px)
+  );
+}
+
+body.ui-clean-view #ucdp-timeline,
+body.recording-mode #ucdp-timeline,
+body.cockpit-mode #ucdp-timeline,
+body.scene-playback-mode #ucdp-timeline,
+body.mobile-shell[data-mobile-sheet] #ucdp-timeline {
+  display: none;
+}
+
+#ucdp-timeline {
+  direction: ltr;
+  position: fixed;
+  bottom: calc(74px + var(--world-timeline-base-lift, 0px));
+  left: 50%;
+  z-index: 146;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(820px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: 8px 12px 7px;
+  border: 1px solid var(--glass-border, rgba(123, 189, 211, 0.25));
+  border-radius: 12px;
+  background: var(--glass-bg, rgba(10, 14, 22, 0.84));
+  backdrop-filter: var(--glass-backdrop, blur(14px));
+  -webkit-backdrop-filter: var(--glass-backdrop, blur(14px));
+  box-shadow: var(--glass-elevation, 0 8px 28px rgba(0, 0, 0, 0.45));
+  transform: translateX(-50%);
+}
+
+/* In Omnibar desktop shell (omnibar-dock.css), #world-timeline and #command-dock
+   share `--omnibar-dock-bottom` as their floor rather than 74px. Aligning
+   #ucdp-timeline to the same floor guarantees #command-dock stacks cleanly above it. */
+body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
+    .ui-clean-view
+  ):not(.recording-mode):where(.has-omnibar.dock-has-voice *)
+  #ucdp-timeline {
+  bottom: calc(
+    var(--omnibar-dock-bottom) + var(--world-timeline-base-lift, 0px)
+  );
+}
+
+body.mobile-shell #ucdp-timeline {
+  bottom: calc(
+    var(--mobile-tab-space) + 6px + var(--world-timeline-base-lift, 0px)
+  );
+}
+
+.ucdp-timeline__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ucdp-timeline__title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ucdp-timeline__kicker {
+  padding: 1px 6px;
+  border: 1px solid rgba(255, 90, 54, 0.5);
+  border-radius: 4px;
+  background: rgba(255, 90, 54, 0.14);
+  color: #ff7c5e;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.ucdp-timeline__period {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent, #00d4ff);
+  font-variant-numeric: tabular-nums;
+}
+
+.ucdp-timeline__counts {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  color: var(--text-secondary, rgba(232, 234, 237, 0.78));
+  font-variant-numeric: tabular-nums;
+}
+
+.ucdp-timeline__controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ucdp-timeline__seg {
+  display: inline-flex;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 7px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.ucdp-timeline__seg-btn {
+  padding: 3px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary, rgba(232, 234, 237, 0.72));
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+
+.ucdp-timeline__seg-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary, #e8eaed);
+}
+
+.ucdp-timeline__seg-btn.is-active {
+  background: rgba(0, 212, 255, 0.2);
+  color: var(--accent, #00d4ff);
+  font-weight: 600;
+}
+
+.ucdp-timeline__year-select {
+  padding: 3px 7px;
+  border: 1px solid rgba(0, 212, 255, 0.35);
+  border-radius: 6px;
+  background: rgba(10, 14, 22, 0.9);
+  color: var(--text-primary, #e8eaed);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ucdp-timeline__collapse {
+  min-width: 26px;
+  padding: 2px 6px;
+}
+
+/* Rectangular bar chart aligned 1:1 directly over the temporal slider axis */
+.ucdp-timeline__chart {
+  position: relative;
+  height: 64px;
+  padding: 6px 28px 2px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 7px;
+  background: rgba(4, 7, 13, 0.55);
+  box-sizing: border-box;
+}
+
+.ucdp-timeline__max {
+  position: absolute;
+  top: 3px;
+  left: 6px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9px;
+  color: var(--text-secondary, rgba(232, 234, 237, 0.5));
+  pointer-events: none;
+}
+
+.ucdp-timeline__bars {
+  display: grid;
+  grid-template-columns: repeat(var(--ucdp-cols, 12), minmax(0, 1fr));
+  align-items: end;
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+}
+
+.ucdp-timeline__bar-col {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 100%;
+  padding: 0 1px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.ucdp-timeline__bar-fill {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  border-radius: 2px 2px 0 0;
+  background: linear-gradient(
+    to top,
+    rgba(255, 90, 54, 0.65),
+    rgba(255, 184, 0, 0.85)
+  );
+  transition:
+    height 0.16s ease,
+    background 0.12s ease,
+    opacity 0.12s ease;
+}
+
+.ucdp-timeline__bar-col.is-hovered .ucdp-timeline__bar-fill {
+  background: linear-gradient(to top, #ff7a45, #ffd166);
+}
+
+.ucdp-timeline__bar-col.is-active .ucdp-timeline__bar-fill {
+  background: linear-gradient(to top, rgba(0, 212, 255, 0.72), #6ceeff);
+  box-shadow: 0 0 8px rgba(0, 212, 255, 0.55);
+}
+
+/* Synchronized axis: step buttons + slider + temporal labels */
+.ucdp-timeline__axis {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.ucdp-timeline__step {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary, #e8eaed);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ucdp-timeline__step:hover:not(:disabled) {
+  border-color: rgba(0, 212, 255, 0.5);
+  color: var(--accent, #00d4ff);
+}
+
+.ucdp-timeline__step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.ucdp-timeline__track {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ucdp-timeline__slider {
+  width: 100%;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--accent, #00d4ff);
+  cursor: pointer;
+}
+
+.ucdp-timeline__ticks {
+  display: grid;
+  grid-template-columns: repeat(var(--ucdp-cols, 12), minmax(0, 1fr));
+  gap: 2px;
+}
+
+.ucdp-timeline__tick {
+  text-align: center;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9px;
+  color: var(--text-secondary, rgba(232, 234, 237, 0.55));
+  white-space: nowrap;
+  overflow: visible;
+}
+
+.ucdp-timeline__tick.is-active {
+  color: var(--accent, #00d4ff);
+  font-weight: 700;
+}
+
+@media (max-width: 1199px) {
+  #ucdp-timeline {
+    bottom: calc(2vh + var(--world-timeline-base-lift, 0px));
+  }
+}
+
+@media (max-width: 720px) {
+  #ucdp-timeline {
+    bottom: calc(8px + var(--world-timeline-base-lift, 0px));
+    padding: 6px 8px;
+  }
+
+  .ucdp-timeline__chart {
+    height: 52px;
+    padding: 4px 24px 2px;
+  }
 }

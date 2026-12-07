@@ -145,4 +145,5 @@ function onToastLeave(kind, event) {
   <ScreenAnnotations />
   <AwarenessDirection />
   <WorldTimeline />
+  <div id="ucdp-timeline-host"></div>
 </template>

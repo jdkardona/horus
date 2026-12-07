@@ -448,6 +448,8 @@ export class LayerPanel {
       container: container?.ownerDocument?.getElementById?.(
         'ucdp-colombia-panel-body',
       ),
+      timelineContainer:
+        container?.ownerDocument?.getElementById?.('ucdp-timeline-host'),
       setLayerParams: this.setLayerParams,
     });
     this._mountRecentImagery();

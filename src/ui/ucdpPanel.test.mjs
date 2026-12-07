@@ -1,10 +1,82 @@
 import '../testSupport/registerDom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { nextTick } from 'vue';
 import { createUcdpPanel } from './ucdpPanel.js';
+
+const YEAR_SERIES = {
+  mode: 'year',
+  metric: 'events',
+  year: 2003,
+  month: 5,
+  activeIndex: 1,
+  maxValue: 2264,
+  totalEvents: 4172,
+  totalFatalities: 9000,
+  buckets: [
+    {
+      key: '2002',
+      index: 0,
+      year: 2002,
+      month: null,
+      label: '2002',
+      events: 1908,
+      fatalities: 4100,
+      value: 1908,
+      active: false,
+    },
+    {
+      key: '2003',
+      index: 1,
+      year: 2003,
+      month: null,
+      label: '2003',
+      events: 2264,
+      fatalities: 4900,
+      value: 2264,
+      active: true,
+    },
+  ],
+};
+
+const MONTH_SERIES = {
+  mode: 'month',
+  metric: 'fatalities',
+  year: 2003,
+  month: 5,
+  activeIndex: 4,
+  maxValue: 500,
+  totalEvents: 2264,
+  totalFatalities: 4900,
+  buckets: Array.from({ length: 12 }, (_, idx) => ({
+    key: `2003-${String(idx + 1).padStart(2, '0')}`,
+    index: idx,
+    year: 2003,
+    month: idx + 1,
+    label: [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ][idx],
+    events: (idx + 1) * 10,
+    fatalities: (idx + 1) * 40,
+    value: (idx + 1) * 40,
+    active: idx === 4,
+  })),
+};
 
 const SAMPLE_VIEW = {
   periodLabel: '2003',
+  years: [2002, 2003],
   stats: { count: 3, fatalities: 11 },
   params: {
     mode: 'year',
@@ -15,6 +87,7 @@ const SAMPLE_VIEW = {
     department: 'all',
     minFatalities: 0,
   },
+  series: YEAR_SERIES,
   departments: ['Antioquia', 'Valle del Cauca'],
   violenceTypes: [
     {
@@ -92,14 +165,12 @@ test('createUcdpPanel renders cluster events, reports presence and dispatches se
   assert.equal(rows.length, 2);
   assert.equal(rows[0].dataset.ucdpEventId, '2');
 
-  // Clicking a cluster row selects that event and reveals its Context sheet.
   rows[0].click();
   assert.deepEqual(paramsCalls.at(-1), {
     id: 'ucdp-colombia',
     params: { selectEventId: '2', focus: true, reveal: true },
   });
 
-  // Clicking a violence-type chip toggles that code.
   const chips = host.querySelectorAll('.ucdp-type-chip');
   assert.equal(chips.length, 3);
   chips[1].click();
@@ -110,4 +181,100 @@ test('createUcdpPanel renders cluster events, reports presence and dispatches se
 
   panel.destroy();
   assert.equal(presence.at(-1), null);
+});
+
+test('createUcdpPanel mounts floating UcdpTimelineBar with bar chart, slider, mode/metric toggles and collapse', async () => {
+  document.body.innerHTML =
+    '<div id="ucdp-colombia-panel-body"></div><div id="ucdp-timeline-host"></div>';
+  const listHost = document.getElementById('ucdp-colombia-panel-body');
+  const timelineHost = document.getElementById('ucdp-timeline-host');
+  const paramsCalls = [];
+
+  const panel = createUcdpPanel({
+    container: listHost,
+    timelineContainer: timelineHost,
+    setLayerParams: (id, params) => paramsCalls.push({ id, params }),
+    onPresence: () => {},
+  });
+
+  // Year mode: 2 annual bars, sets root lift class.
+  panel.update(SAMPLE_VIEW);
+  await nextTick();
+  assert.equal(
+    document.documentElement.classList.contains('has-ucdp-timeline'),
+    true,
+  );
+  assert.equal(timelineHost.querySelectorAll('[data-ucdp-bar]').length, 2);
+
+  // Clicking bar 2002 selects year 2002.
+  timelineHost.querySelector('[data-ucdp-bar="2002"]').click();
+  assert.deepEqual(paramsCalls.at(-1), {
+    id: 'ucdp-colombia',
+    params: { mode: 'year', year: 2002 },
+  });
+
+  // Switching to Month mode & Fatalities metric.
+  timelineHost.querySelector('[data-ucdp-mode="month"]').click();
+  assert.deepEqual(paramsCalls.at(-1), {
+    id: 'ucdp-colombia',
+    params: { mode: 'month' },
+  });
+  timelineHost.querySelector('[data-ucdp-metric="fatalities"]').click();
+  assert.deepEqual(paramsCalls.at(-1), {
+    id: 'ucdp-colombia',
+    params: { metric: 'fatalities' },
+  });
+
+  // Update into Month mode: 12 monthly bars + year select + slider 0..11.
+  panel.update({
+    ...SAMPLE_VIEW,
+    periodLabel: '2003-05',
+    params: { ...SAMPLE_VIEW.params, mode: 'month', metric: 'fatalities' },
+    series: MONTH_SERIES,
+  });
+  await nextTick();
+  assert.equal(timelineHost.querySelectorAll('[data-ucdp-bar]').length, 12);
+  assert.ok(timelineHost.querySelector('[data-ucdp-year-select]'));
+
+  // Sliding to index 0 selects January 2003.
+  const slider = timelineHost.querySelector('[data-ucdp-slider]');
+  slider.value = '0';
+  slider.dispatchEvent(new window.Event('input'));
+  assert.deepEqual(paramsCalls.at(-1), {
+    id: 'ucdp-colombia',
+    params: { mode: 'month', year: 2003, month: 1 },
+  });
+
+  // Toggling chart collapse sets compact root class, hides the bar chart
+  // rectangle, and updates the measured `--ucdp-timeline-lift` CSS variable.
+  const timelineNode = timelineHost.querySelector('#ucdp-timeline');
+  timelineNode.getBoundingClientRect = () => ({ height: 82 });
+  timelineHost.querySelector('[data-ucdp-toggle-chart]').click();
+  await nextTick();
+  await nextTick();
+  assert.equal(
+    document.documentElement.classList.contains('has-ucdp-timeline-compact'),
+    true,
+  );
+  assert.equal(timelineHost.querySelector('.ucdp-timeline__chart'), null);
+  assert.equal(
+    document.documentElement.style.getPropertyValue('--ucdp-timeline-lift'),
+    '100px',
+  );
+
+  // Destroying removes timeline and clears root lift classes and inline var.
+  panel.destroy();
+  await nextTick();
+  assert.equal(
+    document.documentElement.classList.contains('has-ucdp-timeline'),
+    false,
+  );
+  assert.equal(
+    document.documentElement.classList.contains('has-ucdp-timeline-compact'),
+    false,
+  );
+  assert.equal(
+    document.documentElement.style.getPropertyValue('--ucdp-timeline-lift'),
+    '',
+  );
 });
