@@ -72,11 +72,10 @@ onMounted(() => {
           :aria-label="t('Back to the globe')"
           @click="emit('home')"
         >
-          <svg class="eye" viewBox="0 0 775 520" aria-hidden="true">
-            <use href="#gevLogo" />
-          </svg>
+          <img class="eye eye-full" src="/horus-logo.png" alt="" />
+          <img class="eye eye-mark" src="/horus-mark.png" alt="" />
         </UiButton>
-        <span class="h-word" translate="no">GOD'S EYE <b>VIEW</b></span>
+        <span class="h-word sr" translate="no">HORUS</span>
       </div>
       <nav ref="trail" class="h-tag s-trail" :aria-label="t('Breadcrumb')">
         <template v-if="screen === 'explore'">

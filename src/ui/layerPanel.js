@@ -4,6 +4,7 @@ import {
   filterLayerRows,
   layerFinderFor,
 } from './layerFinderFilter.js';
+import { layerPrefsFor } from './layerPanelPrefs.js';
 import LayerRows from './layerPanel/LayerRows.vue';
 import { layerFeedState } from '../data/feedState.js';
 import { FEED_STATE_LABEL_KEYS } from './layerRowState.js';
@@ -369,6 +370,9 @@ export class LayerPanel {
   }) {
     this._ownFinder = finder ?? createLayerFinder();
     this.finder = this._ownFinder;
+    this._prefs = null;
+    this._hiddenIds = new Set();
+    this._lastPublishedEnabled = '';
     this.weatherClock = weatherClock;
     this.getAll = getLayers;
     this.isEnabled = isEnabled;
@@ -422,6 +426,7 @@ export class LayerPanel {
     if (container && !container._vnode) container.replaceChildren();
     this._toggleContainer = container;
     this.finder = layerFinderFor(container) ?? this._ownFinder;
+    this._prefs = layerPrefsFor(container);
     // A group with a list of its own (Directions in Utilities) renders there;
     // without that list it stays in Data Layers under its heading.
     this._groupContainers = new Map();
@@ -647,6 +652,41 @@ export class LayerPanel {
   rerender() {
     this._renderToggles();
   }
+  async _disableLayerForHide(id) {
+    if (this._destroyed || !this.isEnabled?.(id)) return;
+    try {
+      await this.setEnabled(id, false, { origin: 'user' });
+    } catch (error) {
+      console.warn(`[Data] ${id} hide-disable error:`, error);
+    } finally {
+      if (!this._destroyed) this._renderToggles();
+    }
+  }
+  _publishPrefsCatalog(groupedLayers) {
+    if (!this._prefs) return;
+    const enabledBits = [];
+    const catalog = groupedLayers.map(([key, groupLayers]) => ({
+      key,
+      label: t(key),
+      items: groupLayers.map((layer) => {
+        const enabled = Boolean(
+          layer.enabled || layer.lifecycleState === 'enabling',
+        );
+        enabledBits.push(`${layer.id}:${enabled ? 1 : 0}`);
+        return {
+          id: layer.id,
+          name: panelLabel(layer),
+          icon: layer.icon,
+          enabled,
+          libraryEntry: Boolean(layer.libraryEntryId),
+        };
+      }),
+    }));
+    this._lastPublishedEnabled = enabledBits.join(',');
+    this._prefs.publishCatalog(catalog, {
+      disableLayer: (id) => this._disableLayerForHide(id),
+    });
+  }
   _renderToggles() {
     if (this._destroyed || !this._toggleContainer) return;
     this._releaseBindings();
@@ -656,10 +696,8 @@ export class LayerPanel {
     const layers = this.getAll()
       .slice()
       .sort((a, b) => panelPosition(a) - panelPosition(b));
-    this._rows = [];
-    this._rowViews = new Map();
-    this._timeFollowers = [];
-    let previousGroup = '';
+    const groupedMain = new Map();
+    const externalLayers = [];
     for (const layer of layers) {
       if (!layer.showInTogglePanel) continue;
       const group = panelGroup(layer);
@@ -668,10 +706,22 @@ export class LayerPanel {
       const container = this._groupContainers.has(containerId)
         ? containerId
         : null;
-      // A group in a list of its own needs no heading there.
-      if (!container && group && group !== previousGroup)
-        this._rows.push({ key: `group:${group}`, heading: group });
-      previousGroup = container ? '' : group;
+      if (container) {
+        externalLayers.push({ layer, container });
+        continue;
+      }
+      if (!groupedMain.has(group)) groupedMain.set(group, []);
+      groupedMain.get(group).push(layer);
+    }
+    const groupedEntries = [...groupedMain.entries()];
+    this._publishPrefsCatalog(groupedEntries);
+
+    this._rows = [];
+    this._rowViews = new Map();
+    this._timeFollowers = [];
+    this._hiddenIds = new Set();
+
+    const pushLayerRow = (layer, container) => {
       const readout = Boolean(this._rowControlsFor(layer.id)?.readout);
       const controls = this.hasRowControls(layer.id);
       if (layer.followsTime) this._timeFollowers.push(layer.id);
@@ -684,14 +734,52 @@ export class LayerPanel {
           controls && (!readout || WEATHER_PANEL_LAYER_IDS.includes(layer.id)),
         info: false,
       });
+    };
+
+    for (const [group, groupLayers] of groupedEntries) {
+      const byId = new Map(groupLayers.map((layer) => [layer.id, layer]));
+      const orderedIds = this._prefs
+        ? this._prefs.orderForGroup(
+            group,
+            groupLayers.map((layer) => layer.id),
+          )
+        : groupLayers.map((layer) => layer.id);
+      const visibleLayers = [];
+      for (const id of orderedIds) {
+        const layer = byId.get(id);
+        if (!layer) continue;
+        const active = Boolean(
+          layer.enabled || layer.lifecycleState === 'enabling',
+        );
+        if (this._prefs?.isHidden(layer.id) && !active) {
+          this._hiddenIds.add(layer.id);
+          continue;
+        }
+        visibleLayers.push(layer);
+      }
+      if (visibleLayers.length === 0) continue;
+      if (group) this._rows.push({ key: `group:${group}`, heading: group });
+      for (const layer of visibleLayers) pushLayerRow(layer, null);
     }
+
+    for (const { layer, container } of externalLayers)
+      pushLayerRow(layer, container);
+
     // The rows carry text this panel translates; show it in a new locale.
     this._removers.push(
       onLocaleChange(() => {
+        this._publishPrefsCatalog(groupedEntries);
         this._paint();
         this._refreshNewsPanel();
       }),
     );
+    if (this._prefs) {
+      this._removers.push(
+        this._prefs.onChange(() => {
+          if (!this._destroyed) this._renderToggles();
+        }),
+      );
+    }
     this._paint();
     this._removers.push(this.finder.onInputs(() => this._onFinderInputs()));
     this._refreshNewsPanel();
@@ -722,7 +810,50 @@ export class LayerPanel {
       return;
     }
     this._stale = null;
-    const layers = new Map(this.getAll().map((layer) => [layer.id, layer]));
+    const allLayers = this.getAll();
+    const layers = new Map(allLayers.map((layer) => [layer.id, layer]));
+    // If a layer hidden by user preferences became active externally (e.g. via
+    // a shared link or Smart Layers), rebuild so it is visible in the panel.
+    if (this._hiddenIds.size > 0) {
+      for (const hiddenId of this._hiddenIds) {
+        const layer = layers.get(hiddenId);
+        if (layer && (layer.enabled || layer.lifecycleState === 'enabling')) {
+          this._renderToggles();
+          return;
+        }
+      }
+    }
+    if (this._prefs) {
+      for (const row of this._rows) {
+        if (!row.id || row.container || !this._prefs.isHidden(row.id)) continue;
+        const layer = layers.get(row.id);
+        if (layer && !layer.enabled && layer.lifecycleState !== 'enabling') {
+          this._renderToggles();
+          return;
+        }
+      }
+    }
+    if (this._prefs) {
+      const groupedMain = new Map();
+      const enabledBits = [];
+      for (const layer of allLayers
+        .slice()
+        .sort((a, b) => panelPosition(a) - panelPosition(b))) {
+        if (!layer.showInTogglePanel) continue;
+        const containerId =
+          PANEL_ORDER[PANEL_POSITIONS.get(layer.id)]?.containerId;
+        if (this._groupContainers.has(containerId)) continue;
+        const group = panelGroup(layer);
+        if (!groupedMain.has(group)) groupedMain.set(group, []);
+        groupedMain.get(group).push(layer);
+        enabledBits.push(
+          `${layer.id}:${layer.enabled || layer.lifecycleState === 'enabling' ? 1 : 0}`,
+        );
+      }
+      const enabledSignature = enabledBits.join(',');
+      if (enabledSignature !== this._lastPublishedEnabled)
+        this._publishPrefsCatalog([...groupedMain.entries()]);
+    }
     // Each list renders its own rows: Data Layers, and any group's own list.
     const lists = new Map([[null, []]]);
     for (const id of this._groupContainers.keys()) lists.set(id, []);

@@ -32,9 +32,7 @@ async function share() {
       :aria-label="t('Open this moment in GEV')"
       @click="store.controller.openInGev()"
     >
-      <span class="ic"
-        ><svg class="eye" viewBox="0 0 775 520" aria-hidden="true">
-          <use href="#gevLogo" /></svg></span
+      <span class="ic"><img class="eye" src="/horus-mark.png" alt="" /></span
       >{{ t('Open') }}
     </UiButton>
     <UiButton

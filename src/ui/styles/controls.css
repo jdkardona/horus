@@ -217,11 +217,16 @@ html:not([lang='en']):not(:lang(zh)):not(:lang(ja))
 
 .loader-logo {
   display: block;
-  width: 128px;
+  width: min(340px, 76vw);
   height: auto;
-  margin: 0 auto 24px;
-  filter: drop-shadow(0 0 24px rgba(0, 246, 255, 0.42));
+  margin: 0 auto 20px;
+  filter: drop-shadow(0 0 22px rgba(0, 246, 255, 0.32));
   animation: logo-pulse 2s ease-in-out infinite;
+}
+
+.loader-logo > img {
+  width: 100%;
+  height: auto;
 }
 
 @keyframes logo-pulse {

@@ -38,7 +38,8 @@
   }
 
   #title-bar .title-logo {
-    width: 36px;
+    width: auto;
+    height: 34px;
   }
 
   #title-bar .frame-rate-readout {

@@ -97,7 +97,23 @@ body.mobile-shell #title-bar {
 }
 
 body.mobile-shell #title-bar .title-logo {
-  width: 58px;
+  width: 42px;
+  height: 42px;
+}
+
+body.mobile-shell #title-bar .title-logo::before,
+body.mobile-shell #title-bar .title-logo::after {
+  left: 50%;
+}
+
+body.mobile-shell #title-bar .title-logo > .title-logo-full {
+  display: none;
+}
+
+body.mobile-shell #title-bar .title-logo > .title-logo-mark {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 body.mobile-shell #title-bar h1 > :not(.title-logo),
