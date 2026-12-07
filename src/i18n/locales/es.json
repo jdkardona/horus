@@ -5065,5 +5065,21 @@
   "Show layer": "Mostrar capa",
   "Hide layer": "Ocultar capa",
   "Hiding an active layer turns it off on the globe.": "Al ocultar una capa activa se apaga en el globo.",
-  "Done": "Listo"
+  "Done": "Listo",
+  "OpenAQ": "OpenAQ",
+  "Positron": "Positron",
+  "Midnight": "Nocturno",
+  "Basic": "Básico",
+  "Medium": "Medio",
+  "Water": "Agua",
+  "Parks": "Parques",
+  "Buildings": "Edificios",
+  "Major roads": "Vías principales",
+  "Local streets": "Calles locales",
+  "Labels": "Etiquetas",
+  "OSM 2 style": "Estilo OSM 2",
+  "OSM 2 STYLE": "ESTILO OSM 2",
+  "Map palette": "Paleta del mapa",
+  "Road detail": "Detalle vial",
+  "Custom colors": "Colores personalizados"
 }

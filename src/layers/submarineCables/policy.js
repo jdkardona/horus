@@ -71,7 +71,7 @@ export const CABLE_LANDING_REVEALS_PER_FRAME = 48;
  */
 
 export const CABLE_GLOBE_STACK_IDS = Object.freeze(
-  new Set(['bing-aerial', 'bing-labels', 'esri-imagery', 'osm']),
+  new Set(['bing-aerial', 'bing-labels', 'esri-imagery', 'osm', 'osm-custom']),
 );
 
 /** Landing-point pins: CSS pixels square, anchored at the bottom tip. */

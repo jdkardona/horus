@@ -219,6 +219,14 @@ export const globeMapEngine = Object.freeze({
         maxLevel: OSM_MAX_LEVEL,
         credit: credit(OSM_CREDIT),
       }),
+    osmCustom: () =>
+      Object.freeze({
+        kind: 'xyz',
+        url: OSM_TILES,
+        tiling: 'webMercator',
+        maxLevel: OSM_MAX_LEVEL,
+        credit: credit(OSM_CREDIT),
+      }),
     esri: () =>
       Object.freeze({
         kind: 'xyz',

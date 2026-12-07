@@ -292,6 +292,12 @@ export class MapSourceController {
     return this.getState();
   }
 
+  async refreshImagery(stackId) {
+    if (this._destroyed || this._activeId !== stackId) return null;
+    this._imageryProviders.delete(stackId);
+    return this.setStack(stackId, { silent: true });
+  }
+
   _activate(stack, gen) {
     const source = this._sources.get(stack.id);
     return source.imagery

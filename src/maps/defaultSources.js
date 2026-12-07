@@ -31,52 +31,69 @@ export function createDefaultMapSources({
     unknownId: 'photoreal',
     recoveryId: googleTileset ? 'photoreal' : null,
     state: { hasCesiumIonToken: hasIon },
-    sources: MAP_STACKS.map((descriptor) => {
-      const common = {
-        descriptor,
-        available: !descriptor.requiresIon || hasIon,
-        // Read when shown, so it follows the locale.
-        unavailableReason: descriptor.requiresIon
-          ? () =>
-              t('Needs {envVars} — add it in Provider Settings', {
-                envVars: keySetupRequirementEnvVars('cesium-ion'),
-              })
-          : null,
-      };
-      if (descriptor.kind === 'photoreal')
+    sources: [
+      ...MAP_STACKS.map((descriptor) => {
+        const common = {
+          descriptor,
+          available: !descriptor.requiresIon || hasIon,
+          // Read when shown, so it follows the locale.
+          unavailableReason: descriptor.requiresIon
+            ? () =>
+                t('Needs {envVars} — add it in Provider Settings', {
+                  envVars: keySetupRequirementEnvVars('cesium-ion'),
+                })
+            : null,
+        };
+        if (descriptor.kind === 'photoreal')
+          return {
+            ...common,
+            available: Boolean(googleTileset),
+            unavailableReason: () =>
+              photorealUnavailableReason(hasIon || hasGoogle),
+            tileset: googleTileset,
+          };
+        const imagery =
+          descriptor.kind === 'ion'
+            ? () => engineOf().imagery.ion(descriptor.style, ionToken)
+            : descriptor.id === 'osm'
+              ? () => engineOf().imagery.osm()
+              : () => engineOf().imagery.esri();
         return {
           ...common,
-          available: Boolean(googleTileset),
-          unavailableReason: () =>
-            photorealUnavailableReason(hasIon || hasGoogle),
-          tileset: googleTileset,
+          imagery,
+          terrain,
+          ...(descriptor.id === 'esri-imagery'
+            ? {
+                // Esri is credited by its imagery layer, "Powered by Esri —
+                // Source: …", in Data attribution while it is shown.
+                constructionFallback: {
+                  id: 'osm',
+                  message: 'Esri Satellite is unavailable; using OSM',
+                },
+                tileFailureFallback: {
+                  id: 'osm',
+                  threshold: 2,
+                  message: 'Esri Satellite tile requests failed; using OSM',
+                },
+              }
+            : {}),
         };
-      const imagery =
-        descriptor.kind === 'ion'
-          ? () => engineOf().imagery.ion(descriptor.style, ionToken)
-          : descriptor.id === 'osm'
-            ? () => engineOf().imagery.osm()
-            : () => engineOf().imagery.esri();
-      return {
-        ...common,
-        imagery,
+      }),
+      {
+        descriptor: {
+          id: 'osm-custom',
+          label: 'OSM 2', // i18n-ignore: imagery product name
+          shortLabel: 'OSM 2',
+          kind: 'osm-custom',
+          requiresIon: false,
+          presented: true,
+        },
+        available: true,
+        unavailableReason: null,
+        imagery: () =>
+          (engineOf().imagery.osmCustom ?? engineOf().imagery.osm)(),
         terrain,
-        ...(descriptor.id === 'esri-imagery'
-          ? {
-              // Esri is credited by its imagery layer, "Powered by Esri —
-              // Source: …", in Data attribution while it is shown.
-              constructionFallback: {
-                id: 'osm',
-                message: 'Esri Satellite is unavailable; using OSM',
-              },
-              tileFailureFallback: {
-                id: 'osm',
-                threshold: 2,
-                message: 'Esri Satellite tile requests failed; using OSM',
-              },
-            }
-          : {}),
-      };
-    }),
+      },
+    ],
   };
 }
