@@ -30,6 +30,14 @@ const OSM_CREDIT = '© OpenStreetMap contributors';
 /** Cesium ion's world imagery assets (`MAP_STACKS`' `style`). */
 const WORLD_STYLES = { 2: 'aerial', 3: 'aerialLabels' };
 
+/** Optional factory supplying the customizable OSM 2 canvas imagery spec. */
+let osmCustomSpecFactory = null;
+
+/** Register the live OSM 2 vector-canvas imagery spec factory for the globe engine. */
+export function provideOsmCustomImagerySpec(factory) {
+  osmCustomSpecFactory = typeof factory === 'function' ? factory : null;
+}
+
 /** Values this engine released: never used again. */
 const released = new WeakSet();
 /** The layer an imagery spec is drawn by, while it is drawn. */
@@ -220,6 +228,7 @@ export const globeMapEngine = Object.freeze({
         credit: credit(OSM_CREDIT),
       }),
     osmCustom: () =>
+      osmCustomSpecFactory?.() ??
       Object.freeze({
         kind: 'xyz',
         url: OSM_TILES,

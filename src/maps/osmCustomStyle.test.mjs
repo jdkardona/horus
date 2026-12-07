@@ -14,6 +14,8 @@ import {
 import { paintOsmCustomTile } from './osmCustomTilePainter.js';
 import { createDefaultMapSources } from './defaultSources.js';
 import { MapSourceController } from './controller.js';
+import { globeMapEngine } from './globeEngine.js';
+import { createOsmCustomGlobeSpec } from './osmCustomGlobeSpec.js';
 import { mapStackChipModels } from '../mapStackChips.js';
 
 function createMemoryStorage(initial = {}) {
@@ -43,6 +45,7 @@ function createFakeCanvas(size = 512) {
     rotate() {},
     setLineDash() {},
     beginPath() {},
+    arc() {},
     moveTo() {},
     lineTo() {},
     closePath() {},
@@ -81,7 +84,7 @@ test('osmCustomStyle defaults to OpenAQ, persists presets and custom colors, and
   const storage = createMemoryStorage();
   const initial = loadOsmCustomStyle(storage);
   assert.equal(initial.preset, 'openaq');
-  assert.equal(initial.colors.land, '#f2f2f0');
+  assert.equal(initial.colors.land, '#f4f4f2');
   assert.equal(isDefaultOsmCustomStyle(initial), true);
 
   const dark = applyOsmCustomPreset('tactical', { storage });
@@ -107,7 +110,7 @@ test('osmCustomStyle defaults to OpenAQ, persists presets and custom colors, and
   );
   assert.equal(
     normalizeOsmCustomStyle({ colors: { land: 'not-a-hex' } }).colors.land,
-    '#f2f2f0',
+    '#f4f4f2',
   );
   saveOsmCustomStyle(custom, storage);
   assert.equal(loadOsmCustomStyle(storage).colors.water, '#112233');
@@ -162,6 +165,18 @@ test('paintOsmCustomTile respects colors, parks, buildings, road detail, and loc
           parts: [[256, 256]],
         },
       ],
+      poi: [
+        {
+          type: 1,
+          properties: {
+            class: 'stadium',
+            rank: 2,
+            name: 'Estadio Pascual Guerrero',
+            'name:es': 'Estadio Pascual Guerrero',
+          },
+          parts: [[180, 360]],
+        },
+      ],
     },
   };
 
@@ -173,17 +188,39 @@ test('paintOsmCustomTile respects colors, parks, buildings, road detail, and loc
     defaultOsmCustomStyle('openaq'),
     'es',
   );
-  assert.equal(fullCanvas.ops[0].fill, '#f2f2f0');
+  assert.equal(fullCanvas.ops[0].fill, '#f4f4f2');
   assert.ok(
-    fullCanvas.ops.some((op) => op.op === 'fill' && op.fill === '#e2f1e6'),
+    fullCanvas.ops.some((op) => op.op === 'fill' && op.fill === '#e5f3e7'),
   );
   assert.ok(
-    fullCanvas.ops.some((op) => op.op === 'fill' && op.fill === '#e0e1df'),
+    fullCanvas.ops.some((op) => op.op === 'fill' && op.fill === '#e4e5e3'),
   );
   assert.ok(
     fullCanvas.ops.some(
-      (op) => op.op === 'fillText' && op.text === 'NUEVA TEQUENDAMA',
+      (op) => op.op === 'fillText' && op.text === 'TEQUENDAMA',
     ),
+  );
+  // POIs are shown by default.
+  assert.ok(
+    fullCanvas.ops.some(
+      (op) => op.op === 'fillText' && op.text === 'Estadio Pascual',
+    ),
+  );
+
+  // Turning showPois off hides POI names.
+  const noPoiCanvas = createFakeCanvas(512);
+  paintOsmCustomTile(
+    noPoiCanvas,
+    tileData,
+    { x: 0, y: 0, level: 15, sourceZoom: 14 },
+    { ...defaultOsmCustomStyle('openaq'), showPois: false },
+    'es',
+  );
+  assert.equal(
+    noPoiCanvas.ops.some(
+      (op) => op.op === 'fillText' && op.text === 'Estadio Pascual',
+    ),
+    false,
   );
 
   const minimalCanvas = createFakeCanvas(512);
@@ -193,19 +230,25 @@ test('paintOsmCustomTile respects colors, parks, buildings, road detail, and loc
     { x: 0, y: 0, level: 15, sourceZoom: 14 },
     {
       ...defaultOsmCustomStyle('openaq'),
+      colors: {
+        ...defaultOsmCustomStyle('openaq').colors,
+        majorRoad: '#11aa55',
+        localRoad: '#fefefe',
+      },
       showParks: false,
       showBuildings: false,
       showLabels: false,
+      showPois: false,
       roadDetail: 'minimal',
     },
     'es',
   );
   assert.equal(
-    minimalCanvas.ops.some((op) => op.op === 'fill' && op.fill === '#e2f1e6'),
+    minimalCanvas.ops.some((op) => op.op === 'fill' && op.fill === '#e5f3e7'),
     false,
   );
   assert.equal(
-    minimalCanvas.ops.some((op) => op.op === 'fill' && op.fill === '#e0e1df'),
+    minimalCanvas.ops.some((op) => op.op === 'fill' && op.fill === '#e4e5e3'),
     false,
   );
   assert.equal(
@@ -214,7 +257,7 @@ test('paintOsmCustomTile respects colors, parks, buildings, road detail, and loc
   );
   assert.equal(
     minimalCanvas.ops.some(
-      (op) => op.op === 'stroke' && op.stroke === '#ffffff',
+      (op) => op.op === 'stroke' && op.stroke === '#fefefe',
     ),
     false,
   );
@@ -271,4 +314,34 @@ test('OSM 2 is registered as a presented map source and refreshImagery rebuilds 
   await controller.refreshImagery('osm-custom');
   assert.deepEqual(added, ['osm-custom-1', 'osm-custom-2']);
   controller.destroy();
+});
+
+test('globeMapEngine uses the live canvas spec for OSM 2 and reflects preset changes', async () => {
+  const storage = createMemoryStorage();
+  resetOsmCustomStyle({ storage });
+  const spec = globeMapEngine.imagery.osmCustom();
+  assert.equal(spec.kind, 'canvas');
+  assert.equal(spec.tiling, 'webMercator');
+  assert.equal(spec.tileSize, 256);
+
+  const fakeSource = {
+    async fetchBounds() {
+      return { tiles: [{ extent: 1024, layers: {} }] };
+    },
+  };
+  const lightCanvas = createFakeCanvas(512);
+  await createOsmCustomGlobeSpec({ source: fakeSource }).drawTile(
+    { x: 0, y: 0, level: 4 },
+    lightCanvas,
+  );
+  assert.equal(lightCanvas.ops[0].fill, '#f4f4f2');
+
+  applyOsmCustomPreset('tactical', { storage });
+  const darkCanvas = createFakeCanvas(512);
+  await createOsmCustomGlobeSpec({ source: fakeSource }).drawTile(
+    { x: 0, y: 0, level: 4 },
+    darkCanvas,
+  );
+  assert.equal(darkCanvas.ops[0].fill, '#171a16');
+  resetOsmCustomStyle({ storage });
 });

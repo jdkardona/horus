@@ -28,17 +28,18 @@ export const OSM_CUSTOM_PRESETS = Object.freeze({
   openaq: Object.freeze({
     id: 'openaq',
     colors: Object.freeze({
-      land: '#f2f2f0',
-      water: '#7ad2cb',
-      park: '#e2f1e6',
-      building: '#e0e1df',
-      majorRoad: '#89cfa9',
+      land: '#f4f4f2',
+      water: '#70d0cb',
+      park: '#e5f3e7',
+      building: '#e4e5e3',
+      majorRoad: '#ffffff',
       localRoad: '#ffffff',
-      label: '#757e83',
+      label: '#767f85',
     }),
     showLabels: true,
     showBuildings: true,
     showParks: true,
+    showPois: true,
     roadDetail: 'full',
   }),
   positron: Object.freeze({
@@ -55,38 +56,41 @@ export const OSM_CUSTOM_PRESETS = Object.freeze({
     showLabels: true,
     showBuildings: true,
     showParks: true,
+    showPois: true,
     roadDetail: 'full',
   }),
   tactical: Object.freeze({
     id: 'tactical',
     colors: Object.freeze({
-      land: '#11161d',
-      water: '#0b2236',
-      park: '#14261f',
-      building: '#1c2430',
-      majorRoad: '#365b74',
-      localRoad: '#24313f',
-      label: '#9cb5c8',
+      land: '#171a16',
+      water: '#0d1e21',
+      park: '#1f2c1c',
+      building: '#242922',
+      majorRoad: '#7a8f58',
+      localRoad: '#343c30',
+      label: '#b7c4a8',
     }),
     showLabels: true,
     showBuildings: true,
     showParks: true,
+    showPois: true,
     roadDetail: 'full',
   }),
   midnight: Object.freeze({
     id: 'midnight',
     colors: Object.freeze({
-      land: '#0a1220',
-      water: '#06182c',
-      park: '#0d2226',
-      building: '#142238',
-      majorRoad: '#2b6b8a',
-      localRoad: '#19324d',
-      label: '#8cc8e8',
+      land: '#09111f',
+      water: '#050c18',
+      park: '#0d1d2a',
+      building: '#122038',
+      majorRoad: '#2878a8',
+      localRoad: '#183052',
+      label: '#8fd4f4',
     }),
     showLabels: true,
     showBuildings: true,
     showParks: true,
+    showPois: true,
     roadDetail: 'full',
   }),
 });
@@ -111,6 +115,7 @@ export function defaultOsmCustomStyle(presetId = 'openaq') {
     showLabels: preset.showLabels,
     showBuildings: preset.showBuildings,
     showParks: preset.showParks,
+    showPois: preset.showPois,
     roadDetail: preset.roadDetail,
   };
 }
@@ -149,6 +154,10 @@ export function normalizeOsmCustomStyle(raw) {
       typeof raw.showParks === 'boolean'
         ? raw.showParks
         : presetDefaults.showParks,
+    showPois:
+      typeof raw.showPois === 'boolean'
+        ? raw.showPois
+        : presetDefaults.showPois,
     roadDetail,
   };
 }
@@ -195,6 +204,7 @@ export function isDefaultOsmCustomStyle(style) {
     norm.showLabels === def.showLabels &&
     norm.showBuildings === def.showBuildings &&
     norm.showParks === def.showParks &&
+    norm.showPois === def.showPois &&
     norm.roadDetail === def.roadDetail &&
     OSM_CUSTOM_COLOR_KEYS.every((key) => norm.colors[key] === def.colors[key])
   );
@@ -276,6 +286,7 @@ export function applyOsmCustomPreset(presetId, options) {
       showLabels: prev.showLabels,
       showBuildings: prev.showBuildings,
       showParks: prev.showParks,
+      showPois: prev.showPois,
       roadDetail: prev.roadDetail,
     },
     options,

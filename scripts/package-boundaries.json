@@ -6033,6 +6033,7 @@
       "src/render/cesium/input.js",
       "src/render/cesium/internals.js",
       "src/render/cesium/mapEngine.js",
+      "src/maps/osmCustomGlobeSpec.js",
       "src/maps/osmCustomStyle.js",
       "src/maps/osmCustomTilePainter.js",
       "src/render/cesium/osmCustomImagery.js",

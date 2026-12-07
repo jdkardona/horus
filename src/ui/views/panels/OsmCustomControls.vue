@@ -152,6 +152,14 @@ onBeforeUnmount(() => {
         >
           {{ t('Parks') }}
         </UiButton>
+        <UiButton
+          class="osm-custom-panel__chip"
+          :pressed="style.showPois"
+          pressed-class="active"
+          @click="toggleOption('showPois')"
+        >
+          {{ t('Points of interest') }}
+        </UiButton>
       </div>
     </div>
 

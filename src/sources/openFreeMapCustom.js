@@ -26,13 +26,14 @@ const OSM_CUSTOM_TILE_LAYERS = Object.freeze({
   aeroway: ['class'],
   transportation: ['class', 'brunnel'],
   place: ['class', 'rank', ...NAME_KEYS],
+  poi: ['class', 'subclass', 'rank', ...NAME_KEYS],
   transportation_name: ['class', ...NAME_KEYS],
   water_name: ['class', ...NAME_KEYS],
   // Last so dense urban tiles drop building footprints before roads or water.
   building: [],
 });
 
-const TILE_VERTEX_LIMIT = 110_000;
+const TILE_VERTEX_LIMIT = 180_000;
 const FEATURE_VERTEX_LIMIT = 16_384;
 const LAYER_FEATURE_LIMIT = 40_000;
 const MAX_NAME_LENGTH = 128;

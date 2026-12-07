@@ -13,7 +13,8 @@ import {
  * onto a 512×512 canvas using the user's live palette and detail settings.
  */
 
-const TILE_SIZE = 512;
+const LOGICAL_TILE_SIZE = 256;
+const RENDER_TILE_SIZE = 512;
 const MAX_LEVEL = 19;
 const DUMMY_BOUNDS = Object.freeze({
   west: -180,
@@ -43,8 +44,8 @@ export function createOsmCustomImagery({
 
   return {
     tilingScheme,
-    tileWidth: TILE_SIZE,
-    tileHeight: TILE_SIZE,
+    tileWidth: LOGICAL_TILE_SIZE,
+    tileHeight: LOGICAL_TILE_SIZE,
     minimumLevel: 0,
     maximumLevel: MAX_LEVEL,
     rectangle: tilingScheme.rectangle,
@@ -73,8 +74,8 @@ export function createOsmCustomImagery({
         })
         .then(({ tiles }) => {
           const canvas = document.createElement('canvas');
-          canvas.width = TILE_SIZE;
-          canvas.height = TILE_SIZE;
+          canvas.width = RENDER_TILE_SIZE;
+          canvas.height = RENDER_TILE_SIZE;
           return paintOsmCustomTile(
             canvas,
             tiles?.[0] ?? null,

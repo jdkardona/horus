@@ -10,7 +10,8 @@ import {
  * @module maps/osmCustomTilePainter
  * @description Paints one decoded OpenFreeMap vector tile onto a 2D canvas
  * using the user's OSM 2 palette and detail settings (defaulting to an
- * OpenAQ-inspired clean light theme). Supports overzooming past z=14 cleanly.
+ * OpenAQ-inspired clean light theme). Supports Retina 512px output for 256px
+ * logical Cesium tiles and overzooming past z=14 cleanly.
  */
 
 const ROAD_CLASSES_BY_DETAIL = Object.freeze({
@@ -30,62 +31,63 @@ const ROAD_CLASSES_BY_DETAIL = Object.freeze({
   ]),
 });
 
+// Cartographic widths in logical 256px tile units at zooms 9, 13, and 16.
 const ROAD_SPECS = Object.freeze([
   {
     id: 'rail',
     classes: ['rail'],
     minZoom: 12,
-    widths: [0, 0.8, 1.5],
+    widths: [0, 0.45, 0.9],
     dashed: true,
   },
   {
     id: 'path',
     classes: ['path', 'track'],
-    minZoom: 14,
-    widths: [0, 0.7, 1.4],
+    minZoom: 15,
+    widths: [0, 0.25, 0.65],
   },
   {
     id: 'service',
     classes: ['service'],
     minZoom: 14,
-    widths: [0, 1.1, 2.4],
-    casing: true,
+    widths: [0, 0.45, 1.15],
+    casing: 0.35,
   },
   {
     id: 'minor',
     classes: ['minor'],
     minZoom: 12,
-    widths: [0.5, 1.8, 4.2],
-    casing: true,
+    widths: [0.22, 0.65, 2.1],
+    casing: 0.48,
   },
   {
     id: 'tertiary',
     classes: ['tertiary'],
-    minZoom: 10,
-    widths: [0.8, 2.5, 5.4],
-    casing: true,
+    minZoom: 11,
+    widths: [0.35, 0.95, 2.7],
+    casing: 0.58,
   },
   {
     id: 'secondary',
     classes: ['secondary'],
-    minZoom: 8,
-    widths: [1.0, 3.2, 6.4],
-    casing: true,
+    minZoom: 9,
+    widths: [0.48, 1.35, 3.3],
+    casing: 0.68,
   },
   {
     id: 'primary',
     classes: ['primary', 'trunk'],
-    minZoom: 5,
-    widths: [1.3, 4.0, 7.6],
-    casing: true,
+    minZoom: 6,
+    widths: [0.68, 1.85, 4.1],
+    casing: 0.85,
     major: true,
   },
   {
     id: 'motorway',
     classes: ['motorway'],
     minZoom: 4,
-    widths: [1.6, 4.8, 8.8],
-    casing: true,
+    widths: [0.85, 2.25, 4.8],
+    casing: 0.95,
     major: true,
   },
 ]);
@@ -164,7 +166,7 @@ function drawLineLayer(
     if (classes && !classes.includes(feature.properties?.class)) continue;
     if (filter && !filter(feature)) continue;
     if (fadeTunnel)
-      ctx.globalAlpha = feature.properties?.brunnel === 'tunnel' ? 0.38 : 1;
+      ctx.globalAlpha = feature.properties?.brunnel === 'tunnel' ? 0.35 : 1;
     strokeFeatureParts(ctx, feature.parts, factor, left, top, false);
     ctx.stroke();
   }
@@ -198,87 +200,144 @@ function wrapText(text, maxChars) {
 function placeStyleFor(cls, level, scale) {
   if (cls === 'country' && level >= 2 && level <= 6)
     return {
-      size: 11 * scale,
+      size: 9.5 * scale,
       weight: 600,
       upper: true,
+      primary: true,
       priority: 1,
       maxChars: 18,
     };
   if (cls === 'state' && level >= 4 && level <= 8)
     return {
-      size: 9.5 * scale,
+      size: 8.5 * scale,
       weight: 600,
       upper: true,
+      primary: false,
       priority: 2,
       maxChars: 18,
     };
-  if (cls === 'city' && level >= 4 && level <= 13)
+  if (cls === 'city' && level >= 4 && level <= 14)
     return {
       size: 11 * scale,
       weight: 600,
       upper: false,
+      primary: true,
       priority: 3,
-      maxChars: 18,
+      maxChars: 20,
     };
   if (cls === 'town' && level >= 9 && level <= 14)
     return {
-      size: 10 * scale,
+      size: 9 * scale,
       weight: 600,
       upper: false,
+      primary: true,
       priority: 4,
       maxChars: 18,
     };
   if (
     (cls === 'suburb' || cls === 'quarter' || cls === 'neighbourhood') &&
-    level >= 12
+    level >= 11
   )
     return {
-      size: 9.5 * scale,
+      size: 7.4 * scale,
       weight: 600,
       upper: true,
+      primary: false,
       priority: 5,
-      maxChars: 16,
+      maxChars: 15,
     };
   if (cls === 'village' && level >= 11)
     return {
-      size: 9 * scale,
+      size: 7.5 * scale,
       weight: 500,
       upper: false,
+      primary: false,
       priority: 6,
       maxChars: 16,
     };
   return null;
 }
 
+const MAJOR_POI_CLASSES = new Set([
+  'park',
+  'hospital',
+  'college',
+  'university',
+  'stadium',
+  'attraction',
+  'museum',
+  'monument',
+  'railway',
+  'bus',
+  'aerodrome',
+  'zoo',
+  'theme_park',
+  'library',
+  'town_hall',
+]);
+
+function poiAccentColor(cls, colors, isDark) {
+  if (cls === 'park' || cls === 'garden' || cls === 'cemetery' || cls === 'zoo')
+    return mixHex(colors.label, isDark ? '#7fd69a' : '#3d7c54', 0.55);
+  if (cls === 'hospital' || cls === 'clinic' || cls === 'pharmacy')
+    return mixHex(colors.label, isDark ? '#f28b82' : '#b84a4a', 0.55);
+  return mixHex(colors.label, colors.land, 0.08);
+}
+
 function paintTileLabels(
   ctx,
   layers,
-  { factor, left, top, size, level, scale, colors, isDark, locale, roadDetail },
+  {
+    factor,
+    left,
+    top,
+    size,
+    level,
+    scale,
+    colors,
+    isDark,
+    locale,
+    roadDetail,
+    showLabels,
+    showPois,
+  },
 ) {
   const keys = nameKeys(locale || 'es');
   const placed = [];
-  const margin = 10 * scale;
-  const haloColor = hexAlpha(colors.land, isDark ? 0.88 : 0.92);
-
-  // 1. Place names (cities, towns, neighborhoods — uppercase like OpenAQ).
-  const placeCandidates = [];
-  for (const feature of layers.place || []) {
-    if (feature.type !== 1 || !feature.parts?.length) continue;
-    const cls = feature.properties?.class;
-    const spec = placeStyleFor(cls, level, scale);
-    if (!spec) continue;
-    const text = localizedName(feature.properties, keys);
-    if (!text) continue;
-    const px = feature.parts[0][0] * factor - left;
-    const py = feature.parts[0][1] * factor - top;
-    if (px < margin || px > size - margin || py < margin || py > size - margin)
-      continue;
-    const rank = Number(feature.properties?.rank ?? 99);
-    placeCandidates.push({ text, px, py, spec, rank });
-  }
-  placeCandidates.sort(
-    (a, b) => a.spec.priority - b.spec.priority || a.rank - b.rank,
+  const margin = 4 * scale;
+  const haloColor = hexAlpha(colors.land, isDark ? 0.88 : 0.94);
+  const primaryLabelColor = mixHex(
+    colors.label,
+    isDark ? '#ffffff' : '#1b2024',
+    isDark ? 0.3 : 0.42,
   );
+
+  // 1. Place names (cities prominent dark gray, neighborhoods crisp uppercase gray).
+  const placeCandidates = [];
+  if (showLabels) {
+    for (const feature of layers.place || []) {
+      if (feature.type !== 1 || !feature.parts?.length) continue;
+      const cls = feature.properties?.class;
+      const spec = placeStyleFor(cls, level, scale);
+      if (!spec) continue;
+      const text = localizedName(feature.properties, keys);
+      if (!text) continue;
+      const px = feature.parts[0][0] * factor - left;
+      const py = feature.parts[0][1] * factor - top;
+      if (
+        px < margin ||
+        px > size - margin ||
+        py < margin ||
+        py > size - margin
+      )
+        continue;
+      const rank = Number(feature.properties?.rank ?? 99);
+      placeCandidates.push({ text, px, py, spec, rank });
+    }
+    placeCandidates.sort(
+      (a, b) => a.spec.priority - b.spec.priority || a.rank - b.rank,
+    );
+  }
 
   ctx.save();
   ctx.textAlign = 'center';
@@ -291,14 +350,16 @@ function paintTileLabels(
     if (seenNames.has(labelText)) continue;
     ctx.font = `${item.spec.weight} ${item.spec.size}px Inter, system-ui, sans-serif`;
     const lines = wrapText(labelText, item.spec.maxChars);
-    const lineHeight = item.spec.size * 1.18;
+    const lineHeight = item.spec.size * 1.16;
     const width = Math.max(...lines.map((line) => ctx.measureText(line).width));
     const height = lines.length * lineHeight;
+    const padX = 2.5 * scale;
+    const padY = 1.8 * scale;
     const box = {
-      x1: item.px - width / 2 - 4 * scale,
-      y1: item.py - height / 2 - 3 * scale,
-      x2: item.px + width / 2 + 4 * scale,
-      y2: item.py + height / 2 + 3 * scale,
+      x1: item.px - width / 2 - padX,
+      y1: item.py - height / 2 - padY,
+      x2: item.px + width / 2 + padX,
+      y2: item.py + height / 2 + padY,
     };
     if (
       box.x1 < margin ||
@@ -311,9 +372,9 @@ function paintTileLabels(
     placed.push(box);
     seenNames.add(labelText);
 
-    ctx.lineWidth = 2.6 * scale;
+    ctx.lineWidth = 2.2 * scale;
     ctx.strokeStyle = haloColor;
-    ctx.fillStyle = colors.label;
+    ctx.fillStyle = item.spec.primary ? primaryLabelColor : colors.label;
     const startY = item.py - ((lines.length - 1) * lineHeight) / 2;
     for (let i = 0; i < lines.length; i++) {
       const y = startY + i * lineHeight;
@@ -322,19 +383,102 @@ function paintTileLabels(
     }
   }
 
-  // 2. Street labels at street zoom (z >= 14) rotated neatly along road segments.
-  if (level >= 14 && roadDetail !== 'minimal') {
-    const streetFontSize = 8.2 * scale;
+  // 2. Points of interest (landmarks, parks, hospitals, universities, stations).
+  if (showPois && level >= 12) {
+    const poiCandidates = [];
+    for (const feature of layers.poi || []) {
+      if (feature.type !== 1 || !feature.parts?.length) continue;
+      const cls = String(feature.properties?.class || '');
+      const rank = Number(feature.properties?.rank ?? 999);
+      if (level < 14 && !MAJOR_POI_CLASSES.has(cls) && rank > 15) continue;
+      const text = localizedName(feature.properties, keys);
+      if (!text) continue;
+      const px = feature.parts[0][0] * factor - left;
+      const py = feature.parts[0][1] * factor - top;
+      if (
+        px < margin * 2 ||
+        px > size - margin * 2 ||
+        py < margin * 2 ||
+        py > size - margin * 2
+      )
+        continue;
+      poiCandidates.push({ text, cls, px, py, rank });
+    }
+    poiCandidates.sort((a, b) => a.rank - b.rank);
+
+    const poiSize = (level >= 15 ? 7.2 : 6.6) * scale;
+    ctx.font = `500 ${poiSize}px Inter, system-ui, sans-serif`;
+    const dotRadius = 1.8 * scale;
+    const seenPois = new Set();
+
+    for (const item of poiCandidates) {
+      if (seenPois.has(item.text)) continue;
+      const lines = wrapText(item.text, 18);
+      const lineHeight = poiSize * 1.15;
+      const width = Math.max(
+        ...lines.map((line) => ctx.measureText(line).width),
+      );
+      const height = lines.length * lineHeight;
+      const textTopY = item.py + dotRadius + 2.5 * scale;
+      const box = {
+        x1: item.px - width / 2 - 2.5 * scale,
+        y1: item.py - dotRadius - 2 * scale,
+        x2: item.px + width / 2 + 2.5 * scale,
+        y2: textTopY + height + 2 * scale,
+      };
+      if (
+        box.x1 < margin ||
+        box.x2 > size - margin ||
+        box.y1 < margin ||
+        box.y2 > size - margin
+      )
+        continue;
+      if (placed.some((other) => boxesOverlap(box, other))) continue;
+      placed.push(box);
+      seenPois.add(item.text);
+
+      const accent = poiAccentColor(item.cls, colors, isDark);
+      ctx.beginPath();
+      ctx.arc(item.px, item.py, dotRadius, 0, Math.PI * 2);
+      ctx.fillStyle = accent;
+      ctx.fill();
+      ctx.lineWidth = 1.0 * scale;
+      ctx.strokeStyle = haloColor;
+      ctx.stroke();
+
+      ctx.lineWidth = 2.0 * scale;
+      ctx.strokeStyle = haloColor;
+      ctx.fillStyle = accent;
+      for (let i = 0; i < lines.length; i++) {
+        const y = textTopY + lineHeight * (i + 0.5);
+        ctx.strokeText(lines[i], item.px, y);
+        ctx.fillText(lines[i], item.px, y);
+      }
+    }
+  }
+
+  // 3. Street labels (major roads from z >= 12, local streets from z >= 14).
+  if (showLabels && level >= 12 && roadDetail !== 'minimal') {
+    const streetFontSize = 6.7 * scale;
     ctx.font = `500 ${streetFontSize}px Inter, system-ui, sans-serif`;
     const roadNamesSeen = new Set();
+    const majorOnly = level < 14;
     for (const feature of layers.transportation_name || []) {
       if (feature.type !== 2 || !feature.parts?.length) continue;
       const cls = feature.properties?.class;
+      if (
+        majorOnly &&
+        cls !== 'motorway' &&
+        cls !== 'trunk' &&
+        cls !== 'primary' &&
+        cls !== 'secondary'
+      )
+        continue;
       if (roadDetail === 'medium' && (cls === 'minor' || cls === 'service'))
         continue;
       const text = localizedName(feature.properties, keys);
       if (!text || roadNamesSeen.has(text)) continue;
-      // Pick longest visible segment inside the tile for a crisp label.
+
       let best = null;
       for (const part of feature.parts) {
         for (let i = 0; i + 3 < part.length; i += 2) {
@@ -345,10 +489,10 @@ function paintTileLabels(
           const mx = (x1 + x2) / 2;
           const my = (y1 + y2) / 2;
           if (
-            mx < margin * 2 ||
-            mx > size - margin * 2 ||
-            my < margin * 2 ||
-            my > size - margin * 2
+            mx < margin * 3 ||
+            mx > size - margin * 3 ||
+            my < margin * 3 ||
+            my > size - margin * 3
           )
             continue;
           const len = Math.hypot(x2 - x1, y2 - y1);
@@ -357,11 +501,11 @@ function paintTileLabels(
       }
       if (!best) continue;
       const textWidth = ctx.measureText(text).width;
-      if (best.len < textWidth * 0.65) continue;
+      if (best.len < textWidth * 0.55) continue;
       const box = {
-        x1: best.mx - textWidth / 2 - 4 * scale,
+        x1: best.mx - textWidth / 2 - 3 * scale,
         y1: best.my - streetFontSize,
-        x2: best.mx + textWidth / 2 + 4 * scale,
+        x2: best.mx + textWidth / 2 + 3 * scale,
         y2: best.my + streetFontSize,
       };
       if (placed.some((other) => boxesOverlap(box, other))) continue;
@@ -374,9 +518,9 @@ function paintTileLabels(
       ctx.save();
       ctx.translate(best.mx, best.my);
       ctx.rotate(angle);
-      ctx.lineWidth = 2.4 * scale;
+      ctx.lineWidth = 2.0 * scale;
       ctx.strokeStyle = haloColor;
-      ctx.fillStyle = mixHex(colors.label, colors.land, 0.14);
+      ctx.fillStyle = mixHex(colors.label, colors.land, 0.12);
       ctx.strokeText(text, 0, 0);
       ctx.fillText(text, 0, 0);
       ctx.restore();
@@ -387,7 +531,7 @@ function paintTileLabels(
 
 /**
  * Paint one map tile onto `canvas` from a decoded OpenFreeMap tile payload.
- * When `tileData` is null (e.g., ocean/empty tile), fills the land background.
+ * When `tileData` is null (e.g., empty land tile), fills the land background.
  */
 export function paintOsmCustomTile(
   canvas,
@@ -418,9 +562,28 @@ export function paintOsmCustomTile(
   const top = (y % span) * size;
   const layers = tileData.layers;
 
-  // 2. Parks, greenery, and wood accents.
+  // 2. Subtle urban/built-up zones so urban fabric separates softly from hills.
+  const urbanTint = mixHex(colors.land, colors.building, isDark ? 0.35 : 0.42);
+  drawPolygonLayer(ctx, layers.landuse, factor, left, top, {
+    classes: [
+      'residential',
+      'commercial',
+      'industrial',
+      'retail',
+      'hospital',
+      'school',
+      'railway',
+    ],
+    fill: urbanTint,
+  });
+
+  // 3. Parks, greenery, and wood accents.
   if (style.showParks) {
-    const deepPark = mixHex(colors.park, colors.majorRoad, 0.24);
+    const deepPark = mixHex(
+      colors.park,
+      isDark ? '#2d6e4e' : '#7cc896',
+      isDark ? 0.25 : 0.22,
+    );
     drawPolygonLayer(ctx, layers.landcover, factor, left, top, {
       classes: ['grass', 'wetland'],
       fill: colors.park,
@@ -438,48 +601,48 @@ export function paintOsmCustomTile(
     });
   }
 
-  // 3. Water polygons and waterways (rivers, canals, streams).
+  // 4. Water polygons and delicate waterways (rivers, canals, streams).
   drawPolygonLayer(ctx, layers.water, factor, left, top, {
     fill: colors.water,
   });
   drawLineLayer(ctx, layers.waterway, factor, left, top, {
     color: colors.water,
-    width: widthAtZoom([0.9, 1.8, 3.6], level, scale),
+    width: widthAtZoom([0.5, 1.05, 2.2], level, scale),
   });
 
-  // 4. Aeroway aprons/runways.
+  // 5. Aeroway aprons/runways.
   const aerowayColor = mixHex(
     colors.land,
     colors.building,
-    isDark ? 0.65 : 0.7,
+    isDark ? 0.65 : 0.72,
   );
   drawPolygonLayer(ctx, layers.aeroway, factor, left, top, {
     fill: aerowayColor,
   });
   drawLineLayer(ctx, layers.aeroway, factor, left, top, {
     color: aerowayColor,
-    width: widthAtZoom([1.2, 2.8, 6.0], level, scale),
+    width: widthAtZoom([0.8, 1.8, 4.0], level, scale),
   });
 
-  // 5. Buildings (at urban zoom levels).
-  if (style.showBuildings && level >= 13) {
+  // 6. Buildings (subtle footprints at urban street zoom).
+  if (style.showBuildings && level >= 14) {
     const buildingEdge = mixHex(
       colors.building,
       isDark ? '#ffffff' : '#000000',
-      isDark ? 0.08 : 0.07,
+      isDark ? 0.08 : 0.06,
     );
     drawPolygonLayer(ctx, layers.building, factor, left, top, {
       fill: colors.building,
       stroke: level >= 15 ? buildingEdge : null,
-      strokeWidth: 0.6 * scale,
+      strokeWidth: 0.45 * scale,
     });
   }
 
-  // 6. Subtle administrative borders (country / department).
+  // 7. Subtle administrative borders (country / department).
   if (level <= 11) {
     drawLineLayer(ctx, layers.boundary, factor, left, top, {
-      color: mixHex(colors.land, colors.label, 0.42),
-      width: 0.9 * scale,
+      color: mixHex(colors.land, colors.label, 0.36),
+      width: 0.75 * scale,
       dashed: true,
       filter: (feature) =>
         feature.properties?.maritime !== 1 &&
@@ -487,32 +650,32 @@ export function paintOsmCustomTile(
     });
   }
 
-  // 7. Roads: subtle casings first, then colored road fills.
+  // 8. Roads: crisp hairline casings first, then clean fills.
   const allowedRoads =
     ROAD_CLASSES_BY_DETAIL[style.roadDetail] ?? ROAD_CLASSES_BY_DETAIL.full;
   const localCasing = mixHex(
     colors.land,
     isDark ? '#ffffff' : '#000000',
-    isDark ? 0.16 : 0.13,
+    isDark ? 0.14 : 0.11,
   );
   const majorCasing = mixHex(
     colors.majorRoad,
     isDark ? '#000000' : '#000000',
-    isDark ? 0.3 : 0.16,
+    isDark ? 0.28 : 0.16,
   );
-  const secondaryFill = mixHex(colors.localRoad, colors.majorRoad, 0.28);
-  const railColor = mixHex(colors.land, colors.label, 0.36);
+  const secondaryFill = mixHex(colors.localRoad, colors.majorRoad, 0.35);
+  const railColor = mixHex(colors.land, colors.label, 0.34);
 
   // Casings pass
   for (const spec of ROAD_SPECS) {
     if (!spec.casing || level < spec.minZoom) continue;
     if (!spec.classes.some((c) => allowedRoads.has(c))) continue;
     const width = widthAtZoom(spec.widths, level, scale);
-    if (width <= 0.6 * scale) continue;
+    if (width <= 0.35 * scale) continue;
     drawLineLayer(ctx, layers.transportation, factor, left, top, {
       classes: spec.classes,
       color: spec.major ? majorCasing : localCasing,
-      width: width + 1.3 * scale,
+      width: width + spec.casing * scale,
       fadeTunnel: true,
     });
   }
@@ -525,7 +688,7 @@ export function paintOsmCustomTile(
     let color = colors.localRoad;
     if (spec.id === 'rail') color = railColor;
     else if (spec.id === 'path')
-      color = mixHex(colors.land, colors.label, 0.28);
+      color = mixHex(colors.land, colors.label, 0.24);
     else if (spec.id === 'secondary') color = secondaryFill;
     else if (spec.major) color = colors.majorRoad;
     drawLineLayer(ctx, layers.transportation, factor, left, top, {
@@ -537,8 +700,8 @@ export function paintOsmCustomTile(
     });
   }
 
-  // 8. Place & road labels.
-  if (style.showLabels) {
+  // 9. Place, POI, and road labels.
+  if (style.showLabels || style.showPois) {
     paintTileLabels(ctx, layers, {
       factor,
       left,
@@ -550,6 +713,8 @@ export function paintOsmCustomTile(
       isDark,
       locale,
       roadDetail: style.roadDetail,
+      showLabels: style.showLabels,
+      showPois: style.showPois,
     });
   }
 
