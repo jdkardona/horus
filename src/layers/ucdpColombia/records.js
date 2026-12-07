@@ -288,6 +288,8 @@ export function normalizeUcdpColombiaCsv(
     events.push({
       id,
       stableId: id,
+      sourceId: 'ucdp',
+      sourceLabel: 'UCDP GED',
       relid: cleanText(col(row, 'relid')) || null,
       year,
       month,

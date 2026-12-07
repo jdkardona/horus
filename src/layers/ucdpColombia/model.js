@@ -32,6 +32,41 @@ export const UCDP_CHART_METRICS = Object.freeze([
 export const UCDP_ALL_VIOLENCE_TYPES = Object.freeze([1, 2, 3]);
 
 /**
+ * Multi-source registry for the Armed Conflict (Colombia) layer.
+ * Every normalized event tags `sourceId` so the timeline, heatmap, clusters
+ * and Data Layers source toggles stay 100% synchronized.
+ */
+export const CONFLICT_SOURCES = Object.freeze({
+  ucdp: Object.freeze({
+    id: 'ucdp',
+    label: 'UCDP GED',
+    shortLabel: 'UCDP',
+    provider: 'Uppsala Conflict Data Program',
+  }),
+  'mindefensa-terrorismo': Object.freeze({
+    id: 'mindefensa-terrorismo',
+    label: 'MinDefensa · Terrorism',
+    shortLabel: 'MDN Terrorism',
+    provider: 'Ministerio de Defensa Nacional',
+  }),
+  'mindefensa-fuerza-publica': Object.freeze({
+    id: 'mindefensa-fuerza-publica',
+    label: 'MinDefensa · Public Force',
+    shortLabel: 'MDN Forces',
+    provider: 'Ministerio de Defensa Nacional',
+  }),
+});
+
+export const CONFLICT_ALL_SOURCE_IDS = Object.freeze(
+  Object.keys(CONFLICT_SOURCES),
+);
+
+/** Return registry metadata for a conflict source id. */
+export function conflictSourceInfo(sourceId) {
+  return CONFLICT_SOURCES[sourceId] || CONFLICT_SOURCES.ucdp;
+}
+
+/**
  * UCDP GED `type_of_violence` taxonomy:
  *  - 1: State-based armed conflict (crossed blades, muted terracotta coral)
  *  - 2: Non-state armed conflict (opposing arrows, muted warm ochre)
@@ -182,32 +217,73 @@ function normalizeViolenceTypes(candidate) {
   return valid.length ? valid : [...UCDP_ALL_VIOLENCE_TYPES];
 }
 
+function normalizeSources(candidate) {
+  if (!Array.isArray(candidate)) return [...CONFLICT_ALL_SOURCE_IDS];
+  const valid = [];
+  for (const item of candidate) {
+    const id = String(item || '').trim();
+    if (Object.hasOwn(CONFLICT_SOURCES, id) && !valid.includes(id)) {
+      valid.push(id);
+    }
+  }
+  return valid;
+}
+
 /**
- * Normalize layer parameters (time mode, year, month, bar-chart metric and
- * attribute filters) against the loaded temporal index.
+ * Find the most recent `{ year, month }` containing at least one event from
+ * `sources`, or `null` when none match.
+ */
+export function latestPeriodForSources(index, sources) {
+  if (!index?.events?.length) return null;
+  const allowed = Array.isArray(sources) ? new Set(sources) : null;
+  let bestYear = -Infinity;
+  let bestMonth = -Infinity;
+  for (let i = 0; i < index.events.length; i += 1) {
+    const ev = index.events[i];
+    const sid = ev.sourceId || 'ucdp';
+    if (allowed && !allowed.has(sid)) continue;
+    if (ev.year > bestYear || (ev.year === bestYear && ev.month > bestMonth)) {
+      bestYear = ev.year;
+      bestMonth = ev.month;
+    }
+  }
+  if (!Number.isFinite(bestYear) || !Number.isFinite(bestMonth)) return null;
+  return { year: bestYear, month: bestMonth };
+}
+
+/**
+ * Normalize layer parameters (time mode, year, month, bar-chart metric,
+ * active sources and attribute filters) against the loaded temporal index.
+ * Defaults to `'month'` mode on the most recent month with data.
  * @param {object} [next]
  * @param {ReturnType<typeof buildTemporalIndex>|null} [index]
  * @param {object} [previous]
  */
 export function normalizeUcdpParams(next = {}, index = null, previous = {}) {
   const merged = { ...previous, ...next };
-  const mode = UCDP_TIME_MODES.includes(merged.mode) ? merged.mode : 'year';
+  const mode = UCDP_TIME_MODES.includes(merged.mode) ? merged.mode : 'month';
   const metric = UCDP_CHART_METRICS.includes(merged.metric)
     ? merged.metric
     : 'events';
+  const sources = normalizeSources(merged.sources);
 
-  const defaultYear = index?.maxYear ?? 2024;
-  let year = Number.isInteger(Number(merged.year))
-    ? Math.trunc(Number(merged.year))
-    : defaultYear;
+  const hasExplicitYear =
+    merged.year !== undefined &&
+    merged.year !== null &&
+    Number.isInteger(Number(merged.year));
+  const defaultYear = index?.maxYear ?? 2026;
+  let year = hasExplicitYear ? Math.trunc(Number(merged.year)) : defaultYear;
   if (index?.minYear !== null && index?.maxYear !== null && index) {
     year = Math.min(index.maxYear, Math.max(index.minYear, year));
   }
 
-  const rawMonth =
-    merged.month !== undefined && merged.month !== null
-      ? Number(merged.month)
-      : latestMonthInYear(index, year);
+  const hasExplicitMonth =
+    merged.month !== undefined &&
+    merged.month !== null &&
+    Number.isInteger(Number(merged.month));
+  const rawMonth = hasExplicitMonth
+    ? Number(merged.month)
+    : latestMonthInYear(index, year);
   const month =
     Number.isInteger(rawMonth) && rawMonth >= 1 && rawMonth <= 12
       ? rawMonth
@@ -232,6 +308,7 @@ export function normalizeUcdpParams(next = {}, index = null, previous = {}) {
     year,
     month,
     metric,
+    sources,
     violenceTypes,
     department,
     minFatalities,
@@ -241,6 +318,10 @@ export function normalizeUcdpParams(next = {}, index = null, previous = {}) {
 /** Whether a single event passes the non-temporal attribute filters. */
 export function passesAttributeFilters(event, params) {
   if (!event) return false;
+  if (Array.isArray(params.sources)) {
+    const sid = event.sourceId || 'ucdp';
+    if (!params.sources.includes(sid)) return false;
+  }
   if (
     params.violenceTypes?.length &&
     !params.violenceTypes.includes(event.typeOfViolence)
@@ -497,21 +578,30 @@ export function eventHeadline(event) {
  */
 export function describeHoverSummary(event, { t = englishText } = {}) {
   const type = violenceTypeInfo(event?.typeOfViolence);
+  const src = conflictSourceInfo(event?.sourceId);
   const place = eventLocationLabel(event) || 'Colombia';
   const actors = [event?.sideA, event?.sideB].filter(Boolean).join(' vs. ');
-  const fatalitiesLine =
-    event?.low !== event?.high
-      ? t('Fatalities (best): {best} ({low}–{high})', {
-          best: event?.best ?? 0,
-          low: event?.low ?? 0,
-          high: event?.high ?? 0,
-        })
-      : t('Fatalities (best): {best}', { best: event?.best ?? 0 });
+  const hasRange =
+    event?.low !== null &&
+    event?.low !== undefined &&
+    event?.high !== null &&
+    event?.high !== undefined &&
+    event.low !== event.high;
+  const metricLine =
+    event?.woundedCount > 0 && !(event?.best > 0)
+      ? t('Wounded: {count}', { count: event.woundedCount })
+      : hasRange
+        ? t('Fatalities (best): {best} ({low}–{high})', {
+            best: event?.best ?? 0,
+            low: event?.low ?? 0,
+            high: event?.high ?? 0,
+          })
+        : t('Fatalities (best): {best}', { best: event?.best ?? 0 });
 
   const details = [
     `${t(type.label)} · ${event?.dateStart || event?.year || ''}`,
-    actors || event?.conflictName || '',
-    fatalitiesLine,
+    actors || event?.conflictName || t(src.label),
+    metricLine,
   ].filter(Boolean);
 
   return {
@@ -536,14 +626,17 @@ export function splitSourceEntries(text) {
 }
 
 /**
- * Map a normalized UCDP event to a JSON-safe analyst / Context record while
- * preserving all 50 original UCDP GED columns in `raw`.
+ * Map a normalized conflict event to a JSON-safe analyst / Context record
+ * while preserving all original source columns in `raw`.
  * @param {object} event
  */
 export function mapAnalystRecord(event) {
   const type = violenceTypeInfo(event?.typeOfViolence);
+  const src = conflictSourceInfo(event?.sourceId);
   return {
     id: String(event?.id ?? ''),
+    sourceId: event?.sourceId ?? src.id,
+    sourceLabel: event?.sourceLabel ?? src.label,
     relid: event?.relid ?? null,
     title: eventHeadline(event),
     place: event?.place ?? null,
@@ -566,12 +659,14 @@ export function mapAnalystRecord(event) {
     sideA: event?.sideA ?? null,
     sideB: event?.sideB ?? null,
     best: event?.best ?? 0,
-    low: event?.low ?? 0,
-    high: event?.high ?? 0,
+    low: event?.low ?? null,
+    high: event?.high ?? null,
     deathsA: event?.deathsA ?? 0,
     deathsB: event?.deathsB ?? 0,
     deathsCivilians: event?.deathsCivilians ?? 0,
     deathsUnknown: event?.deathsUnknown ?? 0,
+    reportedQuantity: event?.reportedQuantity ?? null,
+    woundedCount: event?.woundedCount ?? 0,
     numberOfSources: event?.numberOfSources ?? null,
     sourceOffice: event?.sourceOffice ?? null,
     sourceDate: event?.sourceDate ?? null,

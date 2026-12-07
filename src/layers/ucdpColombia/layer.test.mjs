@@ -208,8 +208,10 @@ test('createUcdpColombiaLayer loads data, drapes heatmap, clusters dynamically a
   const ok = await layer.update(viewer);
   assert.equal(ok, true);
 
-  assert.equal(layer.getParams().mode, 'year');
+  // By default, the layer opens in Month mode on the most recent month with data.
+  assert.equal(layer.getParams().mode, 'month');
   assert.equal(layer.getParams().year, 2004);
+  assert.equal(layer.getParams().month, 2);
   assert.equal(layer.getStats().count, 1);
   assert.deepEqual(heatCalls.at(-1), ['4']);
 

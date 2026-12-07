@@ -35,6 +35,8 @@ import {
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { msg } from '../../i18n/marker.js';
 import {
+  CONFLICT_ALL_SOURCE_IDS,
+  CONFLICT_SOURCES,
   UCDP_COLOMBIA_HOVER_SOURCE_ID,
   UCDP_COLOMBIA_LAYER_ID,
   UCDP_COLOMBIA_OVERLAY_SOURCE_ID,
@@ -47,6 +49,7 @@ import {
   eventHeadline,
   filterEventsForPeriod,
   groupExactCoordinates,
+  latestPeriodForSources,
   mapAnalystRecord,
   normalizeUcdpParams,
   violenceTypeInfo,
@@ -141,6 +144,10 @@ export function createUcdpColombiaLayer({
   // Full loaded dataset & indices (O(1) Year and Year-Month lookups).
   let _columns = [];
   let _loadStats = null;
+  let _sourceMeta = {};
+  const _refreshingSources = new Set();
+  const _sourceErrors = new Map();
+  let _hasUserParams = false;
   let _index = buildTemporalIndex([]);
   let _eventById = new Map();
   let _positionById = new Map();
@@ -761,11 +768,83 @@ export function createUcdpColombiaLayer({
       : String(_params.year);
   }
 
+  function applyLoadedSnapshot(snapshot, { resetToLatest = false } = {}) {
+    const events = snapshot?.events || [];
+    _columns = snapshot?.columns || [];
+    _loadStats = snapshot?.stats || null;
+    _sourceMeta = snapshot?.sourceMeta || {};
+    _index = buildTemporalIndex(events);
+    _eventById = new Map(events.map((ev) => [ev.id, ev]));
+    _positionById = new Map();
+    if (resetToLatest && !_hasUserParams) {
+      // By default, open on the most recent month with data across active sources.
+      const latest = latestPeriodForSources(_index, _params.sources);
+      _params = normalizeUcdpParams(
+        latest ? { mode: 'month', year: latest.year, month: latest.month } : {},
+        _index,
+        _params,
+      );
+    } else {
+      _params = normalizeUcdpParams(_params, _index);
+    }
+    _lastUpdate = Date.now();
+    _lastError = null;
+  }
+
+  async function refreshOneSource(sourceId) {
+    if (
+      _destroyed ||
+      !Object.hasOwn(CONFLICT_SOURCES, sourceId) ||
+      typeof source.refreshSource !== 'function'
+    ) {
+      return false;
+    }
+    if (_refreshingSources.has(sourceId)) return false;
+    _refreshingSources.add(sourceId);
+    _sourceErrors.delete(sourceId);
+    notifyPanel();
+    try {
+      const snapshot = await source.refreshSource(sourceId);
+      if (_destroyed) return false;
+      applyLoadedSnapshot(snapshot, { resetToLatest: false });
+      rebuildView({ rebuildHeat: true, resetClusters: true });
+      return true;
+    } catch (error) {
+      _sourceErrors.set(sourceId, error?.message || 'Refresh failed');
+      notifyPanel();
+      return false;
+    } finally {
+      _refreshingSources.delete(sourceId);
+      notifyPanel();
+    }
+  }
+
+  function buildSourcesView() {
+    return CONFLICT_ALL_SOURCE_IDS.map((id) => {
+      const def = CONFLICT_SOURCES[id];
+      const meta = _sourceMeta[id] || null;
+      return {
+        id,
+        label: def.label,
+        shortLabel: def.shortLabel,
+        provider: def.provider,
+        active: _params.sources.includes(id),
+        available: meta ? meta.available : id === 'ucdp',
+        count: meta?.count ?? 0,
+        updatedAt: meta?.updatedAt ?? null,
+        latestEventDate: meta?.latestEventDate ?? null,
+        sourceUrl: meta?.sourceUrl ?? null,
+        refreshing: _refreshingSources.has(id),
+        error: _sourceErrors.get(id) ?? null,
+      };
+    });
+  }
+
   const layer = {
     id: UCDP_COLOMBIA_LAYER_ID,
-    name: 'Colombia Conflict (UCDP)',
+    name: 'Armed Conflict (Colombia)',
     icon: '✦',
-    source: 'UCDP GED',
+    source: 'UCDP · MinDefensa',
     // Historical static dataset: loads once on enable, never polls on a timer.
     updateInterval: 0,
 
@@ -874,15 +953,7 @@ export function createUcdpColombiaLayer({
         if (controller.signal.aborted || _request !== controller || !_enabled) {
           return false;
         }
-        const events = snapshot?.events || [];
-        _columns = snapshot?.columns || [];
-        _loadStats = snapshot?.stats || null;
-        _index = buildTemporalIndex(events);
-        _eventById = new Map(events.map((ev) => [ev.id, ev]));
-        _positionById = new Map();
-        _params = normalizeUcdpParams(_params, _index);
-        _lastUpdate = Date.now();
-        _lastError = null;
+        applyLoadedSnapshot(snapshot, { resetToLatest: true });
         _loading = false;
         rebuildView({ rebuildHeat: true, resetClusters: true });
         return true;
@@ -964,15 +1035,22 @@ export function createUcdpColombiaLayer({
     getParams() {
       return {
         ..._params,
+        sources: [..._params.sources],
         violenceTypes: [..._params.violenceTypes],
       };
     },
+
+    refreshSource: refreshOneSource,
 
     setParams(next = {}) {
       if (!next || typeof next !== 'object') return false;
       if (next.clear === true) {
         clearHover({ repaint: false });
         clearSelection();
+        return true;
+      }
+      if (typeof next.refreshSourceId === 'string') {
+        void refreshOneSource(next.refreshSourceId);
         return true;
       }
       if (typeof next.selectEventId === 'string') {
@@ -992,7 +1070,42 @@ export function createUcdpColombiaLayer({
         return true;
       }
 
-      const updated = normalizeUcdpParams(next, _index, _params);
+      let patch = next;
+      if (typeof next.toggleSourceId === 'string') {
+        const sid = next.toggleSourceId;
+        if (Object.hasOwn(CONFLICT_SOURCES, sid)) {
+          const exists = _params.sources.includes(sid);
+          const nextSources = exists
+            ? _params.sources.filter((id) => id !== sid)
+            : [..._params.sources, sid];
+          patch = { ...next, sources: nextSources };
+        }
+      }
+
+      _hasUserParams = true;
+      let updated = normalizeUcdpParams(patch, _index, _params);
+
+      // If the user changed active sources and the current period has zero
+      // events for the remaining sources, jump to their most recent period.
+      const sourcesChanged =
+        JSON.stringify(updated.sources) !== JSON.stringify(_params.sources);
+      if (
+        sourcesChanged &&
+        updated.sources.length > 0 &&
+        patch.year === undefined &&
+        patch.month === undefined &&
+        filterEventsForPeriod(_index, updated).length === 0
+      ) {
+        const latest = latestPeriodForSources(_index, updated.sources);
+        if (latest) {
+          updated = normalizeUcdpParams(
+            { year: latest.year, month: latest.month },
+            _index,
+            updated,
+          );
+        }
+      }
+
       const changed = JSON.stringify(updated) !== JSON.stringify(_params);
       _params = updated;
       if (changed) {
@@ -1043,6 +1156,7 @@ export function createUcdpColombiaLayer({
           periodLabel: periodLabel(),
           years: _index.years,
           departments: _index.departments,
+          sources: buildSourcesView(),
           violenceTypes: Object.values(UCDP_VIOLENCE_TYPES),
           series: _series,
           stats: layer.getStats(),
