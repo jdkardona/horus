@@ -163,6 +163,7 @@ const PANEL_GROUPS = [
       's2-ghostmaps',
       'shipwrecks',
       'news',
+      'ucdp-colombia',
     ],
   },
   {
