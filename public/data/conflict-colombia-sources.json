@@ -1,0 +1,33 @@
+{
+  "divipola": {
+    "file": "/data/colombia-divipola.json",
+    "updatedAt": "2026-12-07T17:42:47.974Z",
+    "count": 1122
+  },
+  "sources": {
+    "ucdp": {
+      "id": "ucdp",
+      "file": "/data/ucdp-colombia.csv",
+      "sourceUrl": "https://data.humdata.org/dataset/ucdp-data-for-colombia",
+      "updatedAt": "2026-12-07T17:42:48.044Z",
+      "latestEventDate": "2024-12-31",
+      "rows": 14620
+    },
+    "mindefensa-terrorismo": {
+      "id": "mindefensa-terrorismo",
+      "file": "/data/mindefensa-terrorismo.csv",
+      "sourceUrl": "https://www.datos.gov.co/d/yi5j-5fe9",
+      "updatedAt": "2026-12-07T17:42:48.826Z",
+      "latestEventDate": "2026-10-31",
+      "rows": 15981
+    },
+    "mindefensa-fuerza-publica": {
+      "id": "mindefensa-fuerza-publica",
+      "file": "/data/mindefensa-fuerza-publica.csv",
+      "sourceUrl": "https://www.datos.gov.co/d/8rpn-wpty",
+      "updatedAt": "2026-12-07T17:42:49.590Z",
+      "latestEventDate": "2026-10-31",
+      "rows": 17998
+    }
+  }
+}
