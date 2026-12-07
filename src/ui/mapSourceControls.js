@@ -81,10 +81,15 @@ export function createMapSourceControls({
   // locale.
   const offLocale = onLocaleChange(refresh);
   refresh();
+  async function refreshImagery(stackId) {
+    if (destroyed) return null;
+    return (await controller.refreshImagery?.(stackId)) ?? null;
+  }
   return {
     render,
     select,
     refresh,
+    refreshImagery,
     destroy() {
       if (destroyed) return;
       destroyed = true;

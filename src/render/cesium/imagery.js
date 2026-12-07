@@ -100,10 +100,11 @@ function canvasProvider(spec) {
       const canvas = document.createElement('canvas');
       canvas.width = size;
       canvas.height = size;
-      return guarded(() => {
-        spec.drawTile({ x, y, level }, canvas);
-        return Promise.resolve(canvas);
-      });
+      return guarded(() =>
+        Promise.resolve(spec.drawTile({ x, y, level }, canvas)).then(
+          (result) => result ?? canvas,
+        ),
+      );
     },
   };
 }

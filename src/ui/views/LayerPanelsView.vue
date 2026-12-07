@@ -1,6 +1,7 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { useLayerFinderStore } from '../stores/layerFinder.js';
+import { useLayerPrefsStore } from '../stores/layerPrefs.js';
 import { storeToRefs } from 'pinia';
 import { t } from '../../i18n/index.js';
 import UiButton from '../kit/UiButton.vue';
@@ -18,16 +19,23 @@ import GeoImport from './panels/GeoImport.vue';
 import UiSelect from '../kit/UiSelect.js';
 import LayerSectionIndex from './panels/LayerSectionIndex.vue';
 import LayerFinder from './panels/LayerFinder.vue';
+import LayerPrefsControl from './panels/LayerPrefsControl.vue';
 import SmartLayersSwitch from './panels/SmartLayersSwitch.vue';
 import DataLibraryBrowse from './panels/DataLibraryBrowse.vue';
 
 const finder = useLayerFinderStore();
+const layerPrefs = useLayerPrefsStore();
 const toggleList = ref(null);
 let detachFinderControls;
+let detachPrefsControls;
 onMounted(() => {
   detachFinderControls = finder.attachControls(toggleList.value);
+  detachPrefsControls = layerPrefs.attachControls(toggleList.value);
 });
-onBeforeUnmount(() => detachFinderControls?.());
+onBeforeUnmount(() => {
+  detachFinderControls?.();
+  detachPrefsControls?.();
+});
 
 // Scene sharing (src/scenes/sharing.js) offers its authoring bar and presents
 // its dialog through this store; without this view, neither is drawn.
@@ -86,7 +94,7 @@ onBeforeUnmount(() => stopOpenClass?.());
   <div id="left-panel-stack" ref="stack" class="ui-scroll">
   <!-- Data Layer Toggle Panel -->
   <RailPanel id="data-panel" start-collapsed class="active" :title="t('DATA LAYERS')">
-    <template #actions><LayerFinder part="buttons" /></template>
+    <template #actions><LayerFinder part="buttons" /><LayerPrefsControl /></template>
     <SmartLayersSwitch />
     <LayerFinder part="bar" />
     <div id="data-toggles" ref="toggleList" class="data-toggle-list ui-scroll"></div>

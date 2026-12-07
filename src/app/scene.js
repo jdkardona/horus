@@ -4,6 +4,7 @@ import { mountCreditsView } from '../ui/creditsView.js';
 import { trackCreditLineHeight } from '../ui/creditLineHeight.js';
 import { MapStackController } from '../mapStackController.js';
 import { mapEngineFor } from '../maps/engine.js';
+import '../maps/osmCustomGlobeSpec.js';
 import { initLogoGaze } from '../logoGaze.js';
 import { inputFor } from '../input/dispatcher.js';
 import {

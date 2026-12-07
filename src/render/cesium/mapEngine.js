@@ -18,11 +18,13 @@ import {
   createIonImagery,
   createOsmImagery,
 } from './mapImagery.js';
+import { createOsmCustomImagery } from './osmCustomImagery.js';
 import { createKeylessTerrain, createWorldTerrain } from './mapTerrain.js';
 
 export const cesiumMapEngine = Object.freeze({
   imagery: Object.freeze({
     osm: createOsmImagery,
+    osmCustom: createOsmCustomImagery,
     esri: createEsriImagery,
     /** `style`: the ion world imagery asset (`MAP_STACKS`' `style`). */
     ion: createIonImagery,

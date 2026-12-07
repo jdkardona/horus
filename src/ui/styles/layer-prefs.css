@@ -1,0 +1,297 @@
+/* Data Layers configuration dialog (hide layers and reorder within groups).
+   The dialog uses dialog[data-panel-surface] (docs/panel-surfaces.md). */
+
+.layer-prefs-dialog {
+  --glass-bg: rgba(12, 12, 20, 0.72);
+  width: min(500px, calc(100vw - 32px));
+  max-height: min(700px, calc(100dvh - 48px));
+  margin: auto;
+  color: var(--text-primary);
+  -webkit-backdrop-filter: blur(22px) saturate(1.3);
+  backdrop-filter: blur(22px) saturate(1.3);
+  clip-path: var(--panel-surface-frame);
+}
+
+.layer-prefs-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.24);
+}
+
+.layer-prefs-close {
+  min-width: 30px;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.layer-prefs-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.layer-prefs-intro {
+  margin: 0 0 10px;
+  color: rgba(232, 234, 237, 0.74);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.layer-prefs-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--glass-border);
+}
+
+.layer-prefs-summary {
+  color: var(--text-secondary);
+  font: 500 10px/1.3 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.layer-prefs-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font: 500 10px/1.2 var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition:
+    border-color var(--transition-fast),
+    background var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.layer-prefs-reset-btn .material-symbols-outlined {
+  font-size: 14px;
+}
+
+.layer-prefs-reset-btn:hover:not(:disabled),
+.layer-prefs-reset-btn:focus-visible:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+  color: #fff;
+}
+
+.layer-prefs-reset-btn:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+
+.layer-prefs-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-inline-end: 4px;
+}
+
+.layer-prefs-group {
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  background: rgba(8, 10, 16, 0.42);
+  padding: 8px 10px;
+}
+
+.layer-prefs-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.layer-prefs-group-title {
+  margin: 0;
+  color: var(--accent);
+  font: 600 10px/1.3 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.layer-prefs-group-count {
+  color: var(--text-dim);
+  font: 400 10px/1.2 var(--font-mono);
+}
+
+.layer-prefs-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.layer-prefs-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.025);
+  transition:
+    background var(--transition-fast),
+    border-color var(--transition-fast),
+    opacity var(--transition-fast);
+}
+
+.layer-prefs-item[draggable='true'] {
+  cursor: grab;
+}
+
+.layer-prefs-item[draggable='true']:active {
+  cursor: grabbing;
+}
+
+.layer-prefs-item:hover {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.layer-prefs-item.is-hidden {
+  opacity: 0.52;
+  background: rgba(255, 255, 255, 0.01);
+}
+
+.layer-prefs-item.is-hidden .layer-prefs-name {
+  text-decoration: line-through;
+  color: var(--text-dim);
+}
+
+.layer-prefs-item.is-dragging {
+  opacity: 0.35;
+}
+
+.layer-prefs-item.is-drop-target {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+
+.layer-prefs-grip {
+  flex: none;
+  width: 12px;
+  color: rgba(232, 234, 237, 0.34);
+  font: 600 11px/1 var(--font-mono);
+  letter-spacing: -2px;
+  text-align: center;
+  user-select: none;
+}
+
+.layer-prefs-grip--empty {
+  visibility: hidden;
+}
+
+.layer-prefs-icon {
+  flex: none;
+  width: 18px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.layer-prefs-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.layer-prefs-active-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-glow);
+}
+
+.layer-prefs-controls {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.layer-prefs-icon-btn,
+.layer-prefs-vis-btn {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+  color: rgba(206, 232, 239, 0.78);
+  cursor: pointer;
+  transition:
+    color var(--transition-fast),
+    border-color var(--transition-fast),
+    background var(--transition-fast);
+}
+
+.layer-prefs-icon-btn .material-symbols-outlined,
+.layer-prefs-vis-btn .material-symbols-outlined {
+  font-size: 15px;
+}
+
+.layer-prefs-icon-btn:hover:not(:disabled),
+.layer-prefs-icon-btn:focus-visible:not(:disabled),
+.layer-prefs-vis-btn:hover,
+.layer-prefs-vis-btn:focus-visible {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.layer-prefs-icon-btn:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+.layer-prefs-vis-btn:not(.is-hidden) {
+  color: #36dcff;
+  border-color: rgba(54, 220, 255, 0.32);
+  background: rgba(54, 220, 255, 0.1);
+}
+
+.layer-prefs-vis-btn.is-hidden {
+  color: rgba(232, 234, 237, 0.45);
+}
+
+.layer-prefs-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.layer-prefs-hint {
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.layer-prefs-done-btn {
+  flex: none;
+  min-width: 84px;
+}

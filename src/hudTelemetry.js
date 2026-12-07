@@ -231,7 +231,7 @@ export function formatChannelCode(styleName, mapStackId) {
     return STYLE_CHANNEL_CODES[styleKey];
   }
   const stackKey = String(mapStackId || 'photoreal').toLowerCase();
-  if (stackKey === 'osm') return 'EO-MAP';
+  if (stackKey === 'osm' || stackKey === 'osm-custom') return 'EO-MAP';
   if (
     stackKey === 'esri-imagery' ||
     stackKey === 'bing-aerial' ||
@@ -252,7 +252,7 @@ export function formatPassiveBasemapCode(styleName, mapStackId) {
   const styleKey = String(styleName || 'normal').toLowerCase();
   const stackKey = String(mapStackId || 'photoreal').toLowerCase();
   let base = '3D-TILES';
-  if (stackKey === 'osm') base = 'MAP-TILES';
+  if (stackKey === 'osm' || stackKey === 'osm-custom') base = 'MAP-TILES';
   else if (
     stackKey === 'esri-imagery' ||
     stackKey === 'bing-aerial' ||

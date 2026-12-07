@@ -125,9 +125,13 @@
 }
 #gev-stories .h-brand-row .eye,
 #gev-stories .s-home .eye {
-  width: 52px;
-  height: 35px;
-  filter: drop-shadow(0 0 12px rgba(0, 246, 255, 0.5));
+  width: auto;
+  height: 34px;
+  filter: drop-shadow(0 0 10px rgba(0, 246, 255, 0.28));
+}
+#gev-stories .h-brand-row .eye-mark,
+#gev-stories .s-home .eye-mark {
+  display: none;
 }
 #gev-stories .h-word {
   font: 600 26px var(--font-mono);
@@ -398,9 +402,13 @@
   #gev-stories .h-tag {
     display: none;
   }
-  #gev-stories .h-brand-row .eye {
-    width: 58px;
-    height: 39px;
+  #gev-stories .h-brand-row .eye-full {
+    display: none;
+  }
+  #gev-stories .h-brand-row .eye-mark {
+    display: block;
+    width: 36px;
+    height: 36px;
   }
   #gev-stories .h-right {
     margin-left: auto;
@@ -531,9 +539,9 @@
   #gev-stories .s-head .s-trail {
     display: none;
   }
-  #gev-stories .s-head .h-brand-row .eye {
-    width: 40px;
-    height: 27px;
+  #gev-stories .s-head .h-brand-row .eye-mark {
+    width: 34px;
+    height: 34px;
   }
   #gev-stories .s-back,
   #gev-stories .s-mtitle,
@@ -1273,9 +1281,9 @@
   white-space: nowrap;
 }
 #gev-stories .rail-gev .ic .eye {
-  width: 26px;
-  height: 18px;
-  filter: drop-shadow(0 0 6px rgba(0, 246, 255, 0.45));
+  width: 24px;
+  height: 24px;
+  filter: drop-shadow(0 0 6px rgba(0, 246, 255, 0.35));
 }
 @container app (max-width: 720px) {
   #gev-stories .h-toast {
