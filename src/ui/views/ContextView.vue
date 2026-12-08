@@ -636,15 +636,47 @@ const searchHint = computed(() =>
 );
 
 // Expanded, Context becomes a full-height column over the right edge of the
-// screen, with the globe left as it is underneath. It shrinks back when the
-// panel closes.
+// screen, with the globe left as it is underneath. On desktop Horus opens it
+// wide by default (persisting manual expand/shrink choices in localStorage).
+const DOCK_PREF_KEY = 'horus.contextDocked';
+function readDockPref() {
+  try {
+    const saved = globalThis.localStorage?.getItem(DOCK_PREF_KEY);
+    if (saved === '0') return false;
+    if (saved === '1') return true;
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+function shouldDefaultWide() {
+  const pref = readDockPref();
+  if (pref !== null) return pref;
+  const body = globalThis.document?.body;
+  if (
+    !body ||
+    body.classList.contains('mobile-shell') ||
+    body.classList.contains('cockpit-mode')
+  )
+    return false;
+  return Boolean(
+    globalThis.matchMedia?.('(pointer: fine) and (min-width: 1100px)')?.matches,
+  );
+}
 const docked = ref(false);
 const dockedViews = useDockedStore();
 const chrome = usePanelChromeStore();
 const { panels: chromePanels } = storeToRefs(chrome);
 let bodyWatch = null;
-function setDocked(next) {
+function setDocked(next, { persist = false } = {}) {
   docked.value = next;
+  if (persist) {
+    try {
+      globalThis.localStorage?.setItem(DOCK_PREF_KEY, next ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }
   // The column covers the corner: the docked view hides and pauses meanwhile.
   dockedViews.setStowed(next);
   const body = globalThis.document?.body;
@@ -802,7 +834,11 @@ watch(
   () => chromePanels.value['global-context-panel']?.collapsed,
   (collapsed) => {
     if (collapsed && docked.value) setDocked(false);
+    else if (collapsed === false && !docked.value && shouldDefaultWide()) {
+      setDocked(true);
+    }
   },
+  { immediate: true },
 );
 const radioFoldHome = ref(null);
 
@@ -1111,7 +1147,7 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
           <UiButton v-if="searchAvailable" class="context-dock-btn context-search-toggle" :pressed="searchShown" :aria-label="t('Search in Context')" :title="contextSearchOpen ? t('Close search') : t('Search in Context')" @click="toggleSearch">
             <UiIcon name="search" :size="null" />
           </UiButton>
-          <UiButton class="context-dock-btn" :pressed="Boolean(docked)" :aria-label="t('Expand Context to a full-height column')" :title="docked ? t('Shrink') : t('Expand')" @click="setDocked(!docked)">
+          <UiButton class="context-dock-btn" :pressed="Boolean(docked)" :aria-label="t('Expand Context to a full-height column')" :title="docked ? t('Shrink') : t('Expand')" @click="setDocked(!docked, { persist: true })">
             <UiIcon :name="docked ? 'close_fullscreen' : 'open_in_full'" :size="null" />
           </UiButton>
         </template>

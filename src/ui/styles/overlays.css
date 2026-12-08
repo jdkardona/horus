@@ -286,9 +286,133 @@
 
 #hud-rec-dot {
   color: #ff3333;
-  text-shadow: 0 0 6px rgba(255, 51, 51, 0.8);
+  text-shadow: 0 0 6px rgba(255, 51, 51, 0.85);
   font-size: 14px;
   vertical-align: middle;
+}
+
+@keyframes horusLiveDotPulse {
+  0%,
+  100% {
+    opacity: 1;
+    text-shadow: 0 0 8px rgba(255, 51, 51, 0.95);
+  }
+  50% {
+    opacity: 0.22;
+    text-shadow: 0 0 2px rgba(255, 51, 51, 0.25);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #intel-hud[data-time-state='live'] #hud-rec-dot {
+    animation: horusLiveDotPulse 1.3s ease-in-out infinite;
+  }
+}
+
+/* Horus top-right clean HUD: hide Stories & Active Style readouts, pin
+   LIVE + clickable UTC/Local clock permanently near the top-right edge
+   (whether Context is minimized or expanded), and shift bottom-right
+   altitude telemetry beside the wide Context column so nothing is hidden. */
+#style-indicator,
+#gev-stories #hStories,
+#gev-stories #hPop {
+  display: none !important;
+}
+
+body.context-docked:not(.mobile-shell):not(.cockpit-mode) #right-context-rail {
+  --context-dock-top: 52px;
+}
+
+body:not(.cockpit-mode):not(.cockpit-orbit) #intel-hud .hud-top-right {
+  display: flex !important;
+  top: 14px !important;
+  right: 20px !important;
+  pointer-events: auto;
+}
+
+#intel-hud:has(.hud-clock-menu) {
+  z-index: 220;
+}
+
+.hud-clock-wrap {
+  position: relative;
+  display: inline-block;
+}
+
+.hud-clock-btn {
+  padding: 2px 6px;
+  margin: -2px -4px -2px 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+.hud-clock-btn:hover,
+.hud-clock-btn:focus-visible {
+  background: rgba(10, 16, 24, 0.85);
+  border-color: rgba(54, 220, 255, 0.45);
+  color: #36dcff;
+}
+
+.hud-clock-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 220;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 156px;
+  padding: 4px;
+  border: 1px solid rgba(54, 220, 255, 0.3);
+  border-radius: 6px;
+  background: rgba(9, 13, 20, 0.96);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(8px);
+}
+
+.hud-clock-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: rgba(232, 238, 246, 0.88);
+  font: 11px var(--font-mono);
+  letter-spacing: 0.04em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hud-clock-opt:hover {
+  background: rgba(54, 220, 255, 0.14);
+  color: #ffffff;
+}
+
+.hud-clock-opt.is-active {
+  background: rgba(54, 220, 255, 0.18);
+  color: #36dcff;
+  font-weight: 600;
+}
+
+body.context-docked:not(.mobile-shell):not(.cockpit-mode):not(.ui-clean-view)
+  #intel-hud
+  .hud-bottom-right {
+  right: calc(var(--context-dock-width, 400px) + 20px);
+}
+
+html[dir='rtl']
+  body.context-docked:not(.mobile-shell):not(.cockpit-mode):not(.ui-clean-view)
+  #intel-hud
+  .hud-bottom-right {
+  right: auto;
+  left: calc(var(--context-dock-width, 400px) + 20px);
 }
 
 .hud-orbital {
@@ -329,9 +453,13 @@
   display: none;
 }
 
-#intel-hud[data-variant='tactical'] .hud-top-left,
-#intel-hud[data-variant='tactical'] .hud-top-right {
+#intel-hud[data-variant='tactical'] .hud-top-left {
   top: max(14vh, 136px);
+}
+
+#intel-hud[data-variant='tactical'] .hud-top-right {
+  top: 14px;
+  right: 20px;
 }
 
 #intel-hud[data-variant='minimal'] .hud-top-right,

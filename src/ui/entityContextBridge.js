@@ -1646,6 +1646,11 @@ export function installEntityContext({
     });
     if (identity) {
       if (identity.layerId === STREET_LEVEL_LAYER) return;
+      if (
+        identity.layerId === 'news' &&
+        String(identity.id).startsWith('news:rss:')
+      )
+        return;
       // The layer's own click selects and centres it; the card only opens
       // (src/data/clickSelect.js).
       const picked =

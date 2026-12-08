@@ -133,6 +133,14 @@ const HOTSPOT_PREFIX = `${NEWS_PICK_PREFIX}hotspot:`;
 const DEVELOPING_PREFIX = `${NEWS_PICK_PREFIX}developing:`;
 const LOCAL_PREFIX = `${NEWS_PICK_PREFIX}local:`;
 const COUNTRY_PREFIX = `${NEWS_PICK_PREFIX}country:`;
+const RSS_PREFIX = `${NEWS_PICK_PREFIX}rss:`;
+const RSS_SEVERITY_COLORS = Object.freeze({
+  1: '#6c7a89',
+  2: '#36dcff',
+  3: '#f5b942',
+  4: '#ff7b3b',
+  5: '#ff3b5c',
+});
 // A country badge carries a number: large enough to read two digits.
 const COUNTRY_BADGE_PX = 34;
 // Outlines in GEV's own colours, apart from the severity ramp: hotspots in
@@ -266,6 +274,12 @@ export function createNewsLayer({
   let filters = normalizeFilters();
   let selectedId = null,
     selectedPin = 0;
+  let rssActive = false;
+  let rssSignals = [];
+  let rssSelectedId = null;
+  let rssZone = null;
+  let rssOpenSeq = 0;
+  let rssOpenRequest = null;
   let shownDetail = null;
   let cullTargets = [];
   // The country badges drawn, by key: a click opens that country's news.
@@ -864,10 +878,156 @@ export function createNewsLayer({
     });
   }
 
+  function rssCirclePositions(lat, lon, radiusKm, segments = 64) {
+    const dLat = radiusKm / 111.32;
+    const cosLat = Math.max(0.15, Math.cos((lat * Math.PI) / 180));
+    const dLon = dLat / cosLat;
+    const pts = [];
+    for (let i = 0; i <= segments; i++) {
+      const theta = (i / segments) * 2 * Math.PI;
+      const pLat = Math.max(-85, Math.min(85, lat + Math.sin(theta) * dLat));
+      const pLon = lon + Math.cos(theta) * dLon;
+      pts.push(fromDegrees(pLon, pLat));
+    }
+    return pts;
+  }
+
+  function renderRss(list, labels) {
+    if (
+      rssZone &&
+      Number.isFinite(rssZone.lat) &&
+      Number.isFinite(rssZone.lon) &&
+      Number.isFinite(rssZone.radiusKm) &&
+      rssZone.radiusKm > 0
+    ) {
+      list.boxes.push({
+        id: `${RSS_PREFIX}zone-ring`,
+        positions: rssCirclePositions(
+          rssZone.lat,
+          rssZone.lon,
+          rssZone.radiusKm,
+        ),
+        widthPx: 2.5,
+        mode: 'draped',
+        style: {
+          kind: 'dash',
+          color: rgba(HOTSPOT_COLOR, 0.92),
+          length: 14,
+        },
+      });
+    }
+
+    const coordCounts = new Map();
+    let selectedSignal = null;
+    let selectedPosition = null;
+
+    for (const signal of rssSignals) {
+      if (
+        !signal ||
+        !Number.isFinite(signal.lat) ||
+        !Number.isFinite(signal.lon)
+      )
+        continue;
+      const key = `${signal.lat.toFixed(3)},${signal.lon.toFixed(3)}`;
+      const dupIndex = coordCounts.get(key) ?? 0;
+      coordCounts.set(key, dupIndex + 1);
+      let lat = signal.lat;
+      let lon = signal.lon;
+      if (dupIndex > 0) {
+        const radiusDeg = 0.012 * Math.sqrt(dupIndex);
+        const angle = dupIndex * 2.39996;
+        lat = Math.max(-85, Math.min(85, lat + Math.sin(angle) * radiusDeg));
+        lon = lon + Math.cos(angle) * radiusDeg;
+      }
+      const position = fromDegrees(lon, lat);
+      const isSelected = signal.id === rssSelectedId;
+      const css = RSS_SEVERITY_COLORS[signal.severity] || '#36dcff';
+      const size = isSelected ? 14 : signal.severity >= 4 ? 11 : 9;
+
+      if (isSelected || signal.severity >= 4) {
+        list.place('halos', {
+          id: `${RSS_PREFIX}${signal.id}~halo`,
+          pos: position,
+          height: 'clampGround',
+          pixelSize: isSelected ? 28 : 20,
+          color: rgba(css, isSelected ? 0.3 : 0.2),
+          outlineColor: rgba(css, isSelected ? 0.85 : 0.55),
+          outlineWidth: isSelected ? 2 : 1,
+          disableDepthTest: OVER_TERRAIN,
+        });
+      }
+      list.place('points', {
+        id: `${RSS_PREFIX}${signal.id}`,
+        pos: position,
+        height: 'clampGround',
+        pixelSize: size,
+        color: rgba(css),
+        outlineColor: isSelected ? WHITE : BLACK_RIM,
+        outlineWidth: isSelected ? 3 : 1.5,
+        disableDepthTest: OVER_TERRAIN,
+      });
+
+      if (isSelected) {
+        selectedSignal = signal;
+        selectedPosition = position;
+      }
+    }
+
+    if (selectedSignal && selectedPosition) {
+      const css = RSS_SEVERITY_COLORS[selectedSignal.severity] || '#36dcff';
+      const signalId = selectedSignal.id;
+      labels.push({
+        id: `rss-selected:${signalId}`,
+        position: selectedPosition,
+        variant: 'card',
+        title: shortTitle(selectedSignal.title),
+        details: [
+          selectedSignal.source,
+          selectedSignal.region || '',
+          rssZone?.radiusKm
+            ? t('Radius: {km} km', { km: rssZone.radiusKm })
+            : '',
+          t('Click to read full article'),
+        ].filter(Boolean),
+        accent: css,
+        selected: true,
+        stateless: true,
+        priority: Number.MAX_SAFE_INTEGER,
+        interactive: true,
+        accessibilityLabel: selectedSignal.title,
+        activate: () => {
+          rssOpenRequest = { id: signalId, seq: ++rssOpenSeq };
+          notify();
+          return true;
+        },
+        horizonCull: true,
+        terrainOcclusion: false,
+        placement: 'above',
+        gapPx: 14,
+      });
+    }
+  }
+
   function render() {
     if (!sets) return;
     const list = drawList();
     const labels = [];
+    if (rssActive) {
+      renderRss(list, labels);
+      showOutlines(false);
+      cullTargets = list.targets;
+      horizon.update(cullTargets, { quiet: true });
+      for (const kind of ['halos', 'points', 'icons', 'boxes'])
+        sets[kind].set(list[kind]);
+      updatePulse();
+      drawPictureCards?.([], { selectedId: null });
+      if (enabled)
+        overlayHost.setEntries(NEWS_OVERLAY_SOURCE_ID, labels, {
+          moving: false,
+        });
+      requestRender();
+      return;
+    }
     const detail = detailMode();
     shownDetail = detail;
     if (detail) renderHotspotOutlines(list, labels);
@@ -1392,6 +1552,16 @@ export function createNewsLayer({
       // map itself or nothing.
       const picked = event.topHit;
       const id = picked ? resolvePickId(picked) : null;
+      if (typeof id === 'string' && id.startsWith(RSS_PREFIX)) {
+        const raw = id.slice(RSS_PREFIX.length);
+        const signalId = raw.replace(/~halo$/, '');
+        if (signalId && signalId !== 'zone-ring') {
+          rssSelectedId = signalId;
+          render();
+          notify();
+        }
+        return;
+      }
       if (typeof id === 'string' && id.startsWith(REPORT_PREFIX)) {
         const [reportId, pin] = id.slice(REPORT_PREFIX.length).split('~');
         layer.setParams({ reportId, pin: Number(pin) || 0 });
@@ -1428,6 +1598,12 @@ export function createNewsLayer({
         return;
       }
       if (id && isOwnedByOtherLayer(NEWS_LAYER_ID, id)) return;
+      if (rssActive && rssSelectedId && !picked?.id) {
+        rssSelectedId = null;
+        render();
+        notify();
+        return;
+      }
       if (selectedId && !picked?.id) layer.setParams({ clear: true });
     });
   }
@@ -1527,6 +1703,9 @@ export function createNewsLayer({
       lastRunAt,
       windowHours: windowMs / 3_600_000,
       windowChoices: newsWindowChoices(maxWindowMs / 3_600_000),
+      rssFirst: true,
+      rssSelectedId,
+      rssOpenRequest,
     };
   }
 
@@ -1636,6 +1815,11 @@ export function createNewsLayer({
         sets.outlineLines.show = false;
       }
       selectedId = null;
+      rssActive = false;
+      rssSignals = [];
+      rssSelectedId = null;
+      rssZone = null;
+      rssOpenRequest = null;
       clearSelectedEntityContextForLayer(NEWS_LAYER_ID);
       removeEntityContextsForLayer(NEWS_LAYER_ID);
       contextEntities.clear();
@@ -1783,6 +1967,61 @@ export function createNewsLayer({
         );
         if (params.focus === true) focusReport(selected());
       }
+      if (typeof params.rssActive === 'boolean') {
+        rssActive = params.rssActive;
+        if (!rssActive) {
+          rssSelectedId = null;
+          rssZone = null;
+          rssOpenRequest = null;
+        }
+        render();
+        notify();
+      }
+      if (Array.isArray(params.rssSignals)) {
+        rssSignals = params.rssSignals;
+        if (rssActive) render();
+      }
+      if (Object.hasOwn(params, 'rssSelectedId')) {
+        rssSelectedId =
+          typeof params.rssSelectedId === 'string'
+            ? params.rssSelectedId
+            : null;
+        if (rssActive) {
+          render();
+          notify();
+        }
+      }
+      if (Object.hasOwn(params, 'rssZone')) {
+        const z = params.rssZone;
+        rssZone =
+          z &&
+          Number.isFinite(z.lat) &&
+          Number.isFinite(z.lon) &&
+          Number.isFinite(z.radiusKm) &&
+          z.radiusKm > 0
+            ? { lat: z.lat, lon: z.lon, radiusKm: z.radiusKm }
+            : null;
+        if (rssActive) render();
+      }
+      if (
+        params.focusPoint &&
+        Number.isFinite(params.focusPoint.lat) &&
+        Number.isFinite(params.focusPoint.lon)
+      ) {
+        const { lat, lon, heightM, radiusKm, mode } = params.focusPoint;
+        let height = NEWS_FOCUS_HEIGHT_M;
+        if (Number.isFinite(heightM) && heightM > 0) {
+          height = Math.max(15_000, Math.min(8_000_000, heightM));
+        } else if (Number.isFinite(radiusKm) && radiusKm > 0) {
+          height = Math.max(35_000, Math.min(3_200_000, radiusKm * 4_200));
+        } else if (mode === 'pan') {
+          const currentH = cameraHeight();
+          height = Number.isFinite(currentH)
+            ? Math.max(120_000, Math.min(1_800_000, currentH))
+            : 650_000;
+        }
+        flyTo({ lon, lat, height }, mode === 'pan' ? 0.85 : 1.25);
+      }
     },
     getRowControls() {
       return {
@@ -1807,8 +2046,11 @@ export function createNewsLayer({
       };
     },
     getStats() {
+      const rssMappedCount = rssSignals.filter(
+        (s) => s && Number.isFinite(s.lat) && Number.isFinite(s.lon),
+      ).length;
       return {
-        count: reportsOnMap().length,
+        count: rssActive ? rssMappedCount : reportsOnMap().length,
         lastUpdate,
         loading,
         error,

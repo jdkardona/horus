@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { formatNumber, t, tn } from '../../i18n/index.js';
 import ContextListCard from '../kit/ContextListCard.vue';
 import UiButton from '../kit/UiButton.vue';
@@ -7,6 +7,7 @@ import UiEmpty from '../kit/UiEmpty.vue';
 import UiSelect from '../kit/UiSelect.js';
 import RailChips from '../rail/RailChips.vue';
 import NewsCard from './NewsCard.vue';
+import NewsRssSection from './NewsRssSection.vue';
 
 // The News panel: the window the server serves only (the last 24 hours, or
 // fewer where the host serves less), or a shorter one chosen under Filters
@@ -28,16 +29,51 @@ const props = defineProps({
 });
 
 const filters = computed(() => props.view?.filters ?? {});
-const local = computed(() => filters.value.section === 'local');
-const sections = computed(() =>
-  [
-    { id: 'conflicts', label: t('Conflicts') },
-    { id: 'local', label: t('Local') },
-  ].map((chip) => ({
-    ...chip,
-    active: (filters.value.section ?? 'conflicts') === chip.id,
-  })),
+const rssFirst = computed(() => props.view?.rssFirst === true);
+const rssActive = ref(props.view?.rssFirst === true);
+const userPickedSection = ref(false);
+watch(
+  rssFirst,
+  (isFirst) => {
+    if (isFirst && !userPickedSection.value) rssActive.value = true;
+  },
+  { immediate: true },
 );
+const local = computed(
+  () => !rssActive.value && filters.value.section === 'local',
+);
+const activeSection = computed(() =>
+  rssActive.value ? 'rss' : (filters.value.section ?? 'conflicts'),
+);
+const sections = computed(() => {
+  const list = rssFirst.value
+    ? [
+        { id: 'rss', label: t('RSS & Social') },
+        { id: 'conflicts', label: t('Conflicts') },
+      ]
+    : [
+        { id: 'conflicts', label: t('Conflicts') },
+        { id: 'local', label: t('Local') },
+        { id: 'rss', label: t('RSS & Social') },
+      ];
+  return list.map((chip) => ({
+    ...chip,
+    active: activeSection.value === chip.id,
+  }));
+});
+function selectSection(id) {
+  userPickedSection.value = true;
+  if (id === 'rss') {
+    rssActive.value = true;
+    props.onParams({ rssActive: true });
+    return;
+  }
+  if (rssActive.value) {
+    rssActive.value = false;
+    props.onParams({ rssActive: false });
+  }
+  setFilter('section', id);
+}
 const chips = computed(() =>
   (props.view?.hotspots ?? []).map((chip) => ({
     id: chip.id,
@@ -183,138 +219,146 @@ const clear = () => props.onParams({ clear: true });
     >
       <RailChips
         :chips="sections"
-        :on-select="(chip) => setFilter('section', chip.id)"
+        :on-select="(chip) => selectSection(chip.id)"
       />
     </div>
-    <div
-      v-if="!local"
-      class="news-readout__chips"
-      role="group"
-      :aria-label="t('Hotspots')"
-    >
-      <RailChips
-        :chips="chips"
-        :on-select="(chip) => setFilter('hotspot', chip.id)"
-      />
-    </div>
-    <details class="news-readout__filters">
-      <summary class="news-readout__filters-summary">
-        <span class="news-readout__filters-label">{{ t('Filters') }}</span>
-        <span class="news-readout__chosen ui-mono" :title="chosen">{{
-          chosen
-        }}</span>
-      </summary>
-      <div class="news-readout__filter-fields">
-        <UiSelect
-          v-if="windowOptions.length > 1"
-          class="gev-field news-filter news-readout__window-choice"
-          :aria-label="t('Time window')"
-          :model-value="String(view.windowHours)"
-          :options="windowOptions"
-          @update:model-value="chooseWindow(Number($event))"
-        />
-        <UiSelect
-          v-if="!local"
-          class="gev-field news-filter"
-          :aria-label="t('Severity')"
-          :model-value="String(filters.minSeverity ?? 2)"
-          :options="severityOptions"
-          @update:model-value="setFilter('minSeverity', Number($event))"
-        />
-        <UiSelect
-          class="gev-field news-filter"
-          :aria-label="t('Category')"
-          :model-value="filters.category ?? 'all'"
-          :options="categoryOptions"
-          @update:model-value="setFilter('category', $event)"
+    <NewsRssSection
+      v-if="rssActive"
+      :selected-signal-id="view?.rssSelectedId ?? null"
+      :open-request="view?.rssOpenRequest ?? null"
+      :on-params="onParams"
+    />
+    <template v-else>
+      <div
+        v-if="!local"
+        class="news-readout__chips"
+        role="group"
+        :aria-label="t('Hotspots')"
+      >
+        <RailChips
+          :chips="chips"
+          :on-select="(chip) => setFilter('hotspot', chip.id)"
         />
       </div>
-    </details>
+      <details class="news-readout__filters">
+        <summary class="news-readout__filters-summary">
+          <span class="news-readout__filters-label">{{ t('Filters') }}</span>
+          <span class="news-readout__chosen ui-mono" :title="chosen">{{
+            chosen
+          }}</span>
+        </summary>
+        <div class="news-readout__filter-fields">
+          <UiSelect
+            v-if="windowOptions.length > 1"
+            class="gev-field news-filter news-readout__window-choice"
+            :aria-label="t('Time window')"
+            :model-value="String(view.windowHours)"
+            :options="windowOptions"
+            @update:model-value="chooseWindow(Number($event))"
+          />
+          <UiSelect
+            v-if="!local"
+            class="gev-field news-filter"
+            :aria-label="t('Severity')"
+            :model-value="String(filters.minSeverity ?? 2)"
+            :options="severityOptions"
+            @update:model-value="setFilter('minSeverity', Number($event))"
+          />
+          <UiSelect
+            class="gev-field news-filter"
+            :aria-label="t('Category')"
+            :model-value="filters.category ?? 'all'"
+            :options="categoryOptions"
+            @update:model-value="setFilter('category', $event)"
+          />
+        </div>
+      </details>
 
-    <ContextListCard
-      id="news"
-      :title="local ? t('Local') : t('Latest', { context: 'news list' })"
-      icon="newspaper"
-      :tone="list.loading ? 'loading' : list.error ? 'stale' : 'nominal'"
-      :query="listKey"
-      :items="list.items"
-      :state="listState"
-      :group-by="(item) => item.category"
-      :row-button="false"
-      @order="onParams({ listOrder: $event })"
-    >
-      <template #filter>
-        <p
-          v-if="local && areaHead"
-          class="news-readout__head news-readout__area ui-mono"
-        >
-          {{ areaHead }}
-        </p>
-        <NewsCard
-          v-if="view.selected && visible"
-          :key="selectedId"
-          class="news-readout__selected"
-          :item="view.selected"
-          open
-          :on-choose="choose"
-          :on-clear="clear"
-        />
-      </template>
-      <template #row="{ item }">
-        <NewsCard
-          :item="item"
-          :selected="item.id === selectedId"
-          :on-choose="choose"
-          :on-clear="clear"
-        />
-      </template>
-      <template #empty>
-        <UiEmpty
-          class="news-readout__empty"
-          :title="empty.title"
-          :hint="empty.hint"
-        />
-      </template>
-      <template #loading>{{ t('Reading the news…') }}</template>
-      <template #failed>{{ list.error }}</template>
-    </ContextListCard>
-    <div v-if="!local || status" class="news-readout__footer">
-      <span class="news-readout__status" role="status">{{ status }}</span>
-      <UiButton
-        v-if="!local && view.hasMore"
-        :disabled="view.loading"
-        class="data-toggle-chip"
-        type="button"
-        @click="onParams({ loadMore: true })"
-        >{{ t('Load older news') }}</UiButton
+      <ContextListCard
+        id="news"
+        :title="local ? t('Local') : t('Latest', { context: 'news list' })"
+        icon="newspaper"
+        :tone="list.loading ? 'loading' : list.error ? 'stale' : 'nominal'"
+        :query="listKey"
+        :items="list.items"
+        :state="listState"
+        :group-by="(item) => item.category"
+        :row-button="false"
+        @order="onParams({ listOrder: $event })"
       >
-    </div>
-
-    <details class="news-legend">
-      <summary>{{ t('How to read the map') }}</summary>
-      <p>{{ t('Colour: severity · icon: type of event') }}</p>
-      <ul class="news-legend__severity">
-        <li
-          v-for="level in view.severities"
-          :key="level.value"
-          :style="{ '--news-color': level.color }"
+        <template #filter>
+          <p
+            v-if="local && areaHead"
+            class="news-readout__head news-readout__area ui-mono"
+          >
+            {{ areaHead }}
+          </p>
+          <NewsCard
+            v-if="view.selected && visible"
+            :key="selectedId"
+            class="news-readout__selected"
+            :item="view.selected"
+            open
+            :on-choose="choose"
+            :on-clear="clear"
+          />
+        </template>
+        <template #row="{ item }">
+          <NewsCard
+            :item="item"
+            :selected="item.id === selectedId"
+            :on-choose="choose"
+            :on-clear="clear"
+          />
+        </template>
+        <template #empty>
+          <UiEmpty
+            class="news-readout__empty"
+            :title="empty.title"
+            :hint="empty.hint"
+          />
+        </template>
+        <template #loading>{{ t('Reading the news…') }}</template>
+        <template #failed>{{ list.error }}</template>
+      </ContextListCard>
+      <div v-if="!local || status" class="news-readout__footer">
+        <span class="news-readout__status" role="status">{{ status }}</span>
+        <UiButton
+          v-if="!local && view.hasMore"
+          :disabled="view.loading"
+          class="data-toggle-chip"
+          type="button"
+          @click="onParams({ loadMore: true })"
+          >{{ t('Load older news') }}</UiButton
         >
-          {{ level.label }}
-        </li>
-      </ul>
-      <p>{{
-        t(
-          'Solid rim: reported by both sides or independently. Dashed rim: a claim. Thin rim: one source, or one side’s own press.',
-        )
-      }}</p>
-      <p>{{
-        t(
-          'Larger: more sources · fainter: older. Picture card: a major or fast-growing event with two or more sources.',
-        )
-      }}</p>
-      <p>{{
-        t('Side labels describe the source, not whether a report is true.')
-      }}</p>
-    </details>
+      </div>
+
+      <details class="news-legend">
+        <summary>{{ t('How to read the map') }}</summary>
+        <p>{{ t('Colour: severity · icon: type of event') }}</p>
+        <ul class="news-legend__severity">
+          <li
+            v-for="level in view.severities"
+            :key="level.value"
+            :style="{ '--news-color': level.color }"
+          >
+            {{ level.label }}
+          </li>
+        </ul>
+        <p>{{
+          t(
+            'Solid rim: reported by both sides or independently. Dashed rim: a claim. Thin rim: one source, or one side’s own press.',
+          )
+        }}</p>
+        <p>{{
+          t(
+            'Larger: more sources · fainter: older. Picture card: a major or fast-growing event with two or more sources.',
+          )
+        }}</p>
+        <p>{{
+          t('Side labels describe the source, not whether a report is true.')
+        }}</p>
+      </details>
+    </template>
   </section>
 </template>
