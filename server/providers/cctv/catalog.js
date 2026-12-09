@@ -13,6 +13,9 @@ import { loadOttawaSourcesFromOpenData } from './ottawa.js';
 import { loadQuebecSources, QUEBEC_CAMERA_SOURCE_COUNT } from './quebec.js';
 import { loadTaiwanSources } from './taiwan.js';
 import { loadWorldCameraSources } from './worldCameras.js';
+import { loadColombiaSources } from './colombia.js';
+import { loadWindySources } from './windy.js';
+import { loadCustomCatalogSources } from './customCatalog.js';
 import {
   loadAustinSourcesFromOpenData,
   loadCaltransSourcesFromOpenData,
@@ -206,6 +209,23 @@ const LIVE_PACKS = [
     name: 'a22',
     enabled: () => envEnabled('CCTV_A22_ENABLED'),
     load: loadA22SourcesFromOpenDataHub,
+  },
+  {
+    name: 'colombia',
+    enabled: () => envEnabled('CCTV_COLOMBIA_ENABLED'),
+    load: loadColombiaSources,
+  },
+  {
+    name: 'windy',
+    enabled: () =>
+      Boolean(String(process.env.WINDY_WEBCAMS_API_KEY || '').trim()),
+    load: loadWindySources,
+  },
+  {
+    name: 'custom-catalog',
+    enabled: () =>
+      Boolean(String(process.env.CCTV_CUSTOM_CATALOG_URL || '').trim()),
+    load: loadCustomCatalogSources,
   },
 ];
 /**

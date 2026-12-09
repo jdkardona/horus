@@ -1,5 +1,10 @@
 import { createCountMarkers } from './countMarkers.js';
 import { addCellCamera, createCameraCell } from '../../data/cctvCellCounts.js';
+import {
+  isDefaultCameraFilters,
+  matchesCameraFilter,
+} from '../../sources/cctvFilters.js';
+import { isEmbedFeedType } from '../../sources/cctvTypes.js';
 import { isHeadingEstimated } from './headingConfidence.js';
 import {
   ACTIVE_CAMERA_COLOR,
@@ -220,7 +225,11 @@ export function createRendering({
   function cameraIconStyleFor(record) {
     if (record.camera.id === layerState._activeCameraId)
       return ACTIVE_ICON_STYLE;
-    if (parts.model.isVideoFeedCamera(record.camera)) return LIVE_ICON_STYLE;
+    if (
+      parts.model.isVideoFeedCamera(record.camera) ||
+      isEmbedFeedType(record.camera.feedType)
+    )
+      return LIVE_ICON_STYLE;
     return IDLE_ICON_STYLE;
   }
 
@@ -415,7 +424,12 @@ export function createRendering({
       s.y >= -height &&
       s.y <= 2 * height;
     const regrounded = [];
+    const activeFilters = layerState._cameraFilters;
+    const hasFilter = !isDefaultCameraFilters(activeFilters);
     for (const record of layerState._records) {
+      if (hasFilter && !matchesCameraFilter(record.camera, activeFilters)) {
+        continue;
+      }
       const position = record.position;
       if (!position) continue;
       const vx = position.x * inverseRadii.x - cx;

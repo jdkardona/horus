@@ -52,6 +52,7 @@ const lastStill = computed(() => {
 const src = computed(() => lastStill.value || (!camerasOff.value && liveSrc.value) || '');
 
 const quebecCamera = computed(() => props.shown && matchesActive.value && !camerasOff.value && view.value?.hasQuebecPlayer);
+const youtubeEmbedUrl = computed(() => (props.shown && matchesActive.value && !camerasOff.value && view.value?.youtubeEmbedUrl) || '');
 const quebecHost = ref(null);
 watch([quebecHost, () => props.cameraId], ([host, id], _, onCleanup) => {
   if (!host || !id) return;
@@ -174,6 +175,20 @@ watch(() => props.shown && props.pageShown ? props.cameraId : '', (cameraId, _, 
 <template>
   <section class="cctv-preview">
     <div v-if="quebecCamera" ref="quebecHost"></div>
+    <div v-else-if="youtubeEmbedUrl" class="cctv-preview__frame">
+      <iframe
+        class="cctv-preview__youtube"
+        :src="youtubeEmbedUrl"
+        :title="liveName"
+        allow="autoplay; encrypted-media; picture-in-picture"
+        allowfullscreen
+        referrerpolicy="strict-origin-when-cross-origin"
+      />
+      <span class="cctv-preview__badge cctv-preview__badge--yt">YT LIVE</span>
+      <UiButton class="cctv-preview__expand" :label="t('Show a bigger view')" @click="big = true">
+        <UiIcon name="open_in_full" :size="null" />
+      </UiButton>
+    </div>
     <div v-else class="cctv-preview__frame" :class="{ 'is-empty': !src && !hasCanvas }">
       <div v-if="wantsCanvas" v-show="showCanvas" ref="videoHost" class="cctv-preview__video" role="img" :aria-label="liveName"></div>
       <img v-if="src && !showCanvas" :src="src" :alt="name || t('Camera frame')" />
@@ -196,7 +211,16 @@ watch(() => props.shown && props.pageShown ? props.cameraId : '', (cameraId, _, 
             <span v-if="stillBadge" class="cctv-popup__badge">{{ stillBadge }}</span>
             <UiCloseButton class="cctv-popup__close" glyph="icon" :label="t('Close')" @click="big = false" />
           </header>
-          <img v-if="src" :src="src" :alt="name || t('Camera frame')" />
+          <iframe
+            v-if="youtubeEmbedUrl"
+            class="cctv-popup__youtube"
+            :src="youtubeEmbedUrl"
+            :title="liveName"
+            allow="autoplay; encrypted-media; picture-in-picture"
+            allowfullscreen
+            referrerpolicy="strict-origin-when-cross-origin"
+          />
+          <img v-else-if="src" :src="src" :alt="name || t('Camera frame')" />
           <small v-if="credit" class="cctv-popup__credit">{{ credit }}</small>
           <figcaption v-if="unavailable && !src">{{ t('FRAME · UNAVAILABLE') }}</figcaption>
           <figcaption v-else-if="time || facts.length">

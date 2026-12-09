@@ -1,6 +1,9 @@
 import { clamp } from '../../geo/vector.js';
+import { fromDegrees } from '../../geo/ellipsoid.js';
 import { findCamera } from '../../render/rendererOf.js';
 import { stepChips } from '../../data/layerSteps.js';
+import { viewshedColors, cameraHue } from '../../data/cctvViewshed.js';
+import { normalizeCameraFilters } from '../../sources/cctvFilters.js';
 import {
   ACTIVE_FRAME_REFRESH_MS,
   DEFAULT_UPDATE_INTERVAL_MS,
@@ -488,7 +491,175 @@ export function createControls({ state: layerState, services, parts, source }) {
           layerState._geoLoadTotal,
         ),
         loadingTotal: layerState._geoLoadTotal,
+        recordsRevision: layerState._recordsRevision || 0,
       };
+    },
+
+    /** Read the active globe/list camera filters (`media`, `provider`, `category`). */
+    getCameraFilters() {
+      return {
+        ...normalizeCameraFilters(layerState._cameraFilters),
+      };
+    },
+
+    /** Apply camera filters to the globe markers, counts, and ambient cards. */
+    setCameraFilters(next) {
+      const normalized = normalizeCameraFilters(next);
+      const prev = layerState._cameraFilters || {};
+      const prevPacks = Array.isArray(prev.disabledPacks)
+        ? prev.disabledPacks.join(',')
+        : '';
+      const nextPacks = normalized.disabledPacks.join(',');
+      if (
+        prev.media === normalized.media &&
+        prev.provider === normalized.provider &&
+        prev.category === normalized.category &&
+        prevPacks === nextPacks
+      ) {
+        return normalized;
+      }
+      layerState._cameraFilters = normalized;
+      if (layerState._enabled) {
+        parts.rendering?.refreshHorizonCulling?.();
+        parts.rendering?.refreshCoverageStyles?.();
+        parts.cards?.refreshAmbientCards?.();
+      }
+      parts.presentation?.notifyListeners?.();
+      return normalized;
+    },
+
+    /**
+     * Merge user-configured custom cameras (`sourceKind: 'custom'`) into the
+     * live CCTV catalog without re-fetching backend packs.
+     */
+    setCustomCameras(rawList) {
+      const enabledCustom = (Array.isArray(rawList) ? rawList : []).filter(
+        (item) =>
+          item &&
+          typeof item === 'object' &&
+          item.enabled !== false &&
+          typeof item.id === 'string' &&
+          item.id.startsWith('custom:'),
+      );
+      layerState._customSources = enabledCustom;
+
+      // Remove previous custom records and their icons.
+      const kept = [];
+      let changed = false;
+      for (const record of layerState._records) {
+        if (record.camera?.id?.startsWith('custom:')) {
+          changed = true;
+          layerState._recordById.delete(record.camera.id);
+          layerState._icons?.remove?.(record.camera.id);
+          if (layerState._activeCameraId === record.camera.id) {
+            parts.selection?.deactivateActiveCamera?.();
+          }
+        } else {
+          kept.push(record);
+        }
+      }
+      layerState._records = kept;
+
+      if (enabledCustom.length && parts.catalog?.buildCatalogFromSources) {
+        const built = parts.catalog.buildCatalogFromSources(enabledCustom);
+        for (let i = 0; i < built.length; i++) {
+          const camera = built[i];
+          if (layerState._recordById.has(camera.id)) continue;
+          const position = fromDegrees(
+            camera.lon,
+            camera.lat,
+            camera.absoluteHeightM,
+          );
+          const record = {
+            camera,
+            position,
+            coverageEntities: [],
+            projection: null,
+            groundPrior: null,
+            groundResolved: {},
+            groundSamples: {},
+            frustumGeometry: null,
+            frustumPositions: null,
+            probeClampRangeM: null,
+            viewshedColors: viewshedColors(cameraHue(i)),
+            viewshedVolume: null,
+            viewshedActiveTint: false,
+          };
+          layerState._records.push(record);
+          layerState._recordById.set(camera.id, record);
+          parts.rendering?.addCameraIcon?.(record);
+          changed = true;
+        }
+      }
+
+      if (changed) {
+        layerState._count = layerState._records.length;
+        layerState._recordsRevision = (layerState._recordsRevision || 0) + 1;
+        if (layerState._enabled) {
+          parts.rendering?.refreshHorizonCulling?.();
+          parts.rendering?.refreshCoverageStyles?.();
+          parts.cards?.refreshAmbientCards?.();
+        }
+        parts.presentation?.notifyListeners?.();
+      }
+      return enabledCustom.length;
+    },
+
+    /**
+     * Merge cameras discovered via on-demand `/api/cctv/nearby` (Windy Webcams
+     * or geo-tagged YouTube Live) into the live CCTV layer without reloading.
+     */
+    mergeDiscoveredCameras(rawList) {
+      const incoming = (Array.isArray(rawList) ? rawList : []).filter(
+        (item) =>
+          item && typeof item === 'object' && typeof item.id === 'string',
+      );
+      if (!incoming.length || !parts.catalog?.buildCatalogFromSources) return 0;
+
+      const built = parts.catalog.buildCatalogFromSources(incoming);
+      let added = 0;
+      for (let i = 0; i < built.length; i++) {
+        const camera = built[i];
+        if (layerState._recordById.has(camera.id)) continue;
+        const position = fromDegrees(
+          camera.lon,
+          camera.lat,
+          camera.absoluteHeightM,
+        );
+        const record = {
+          camera,
+          position,
+          coverageEntities: [],
+          projection: null,
+          groundPrior: null,
+          groundResolved: {},
+          groundSamples: {},
+          frustumGeometry: null,
+          frustumPositions: null,
+          probeClampRangeM: null,
+          viewshedColors: viewshedColors(
+            cameraHue(layerState._records.length + i),
+          ),
+          viewshedVolume: null,
+          viewshedActiveTint: false,
+        };
+        layerState._records.push(record);
+        layerState._recordById.set(camera.id, record);
+        parts.rendering?.addCameraIcon?.(record);
+        added += 1;
+      }
+
+      if (added > 0) {
+        layerState._count = layerState._records.length;
+        layerState._recordsRevision = (layerState._recordsRevision || 0) + 1;
+        if (layerState._enabled) {
+          parts.rendering?.refreshHorizonCulling?.();
+          parts.rendering?.refreshCoverageStyles?.();
+          parts.cards?.refreshAmbientCards?.();
+        }
+        parts.presentation?.notifyListeners?.();
+      }
+      return added;
     },
 
     /**

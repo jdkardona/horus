@@ -22,6 +22,8 @@ import { PROXY_SIGNALS } from '../../src/localRequestGate.mjs';
 import { createHlsPuller, HlsCapacityError } from './cctv/stream.js';
 import { isMlitRiverAdjustmentImage } from './cctv/worldCameras.js';
 import { ottawaAuthorizedFrameUrl } from './cctv/ottawa.js';
+import { fetchSafeCustomCameraFrame } from './cctv/customFrame.js';
+import { searchNearbyPublicCameras } from './cctv/nearbySearch.js';
 import {
   GOOGLE_DEFAULT_PER_MIN,
   googleServerApiKey,
@@ -50,6 +52,8 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
   const getCctvSources = createCctvCatalog({ sourceRoot });
   /** @type {Map<string,{id:string,status:string,sourceKind:string,label:string,message:string,updatedAt:number}>} */
   const health = new Map();
+  /** Cameras discovered on-demand via `/api/cctv/nearby` so `/frame/:id` can serve their snapshots. */
+  const discoveredById = new Map();
   /** Cap on health map entries to prevent unbounded growth. Sized to the
    * CCTV_MAX_SOURCES ceiling so health/status observability is never evicted
    * for any catalog the proxy can actually serve. */
@@ -286,10 +290,63 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
         if (admitSameSiteKeyless(req, res)) return;
         // Read before any await: a socket the client has closed has no address.
         const client = clientNetworkKey(req);
+        if (url.pathname === '/custom-frame') {
+          const targetUrl = url.searchParams.get('url') || '';
+          const result = await fetchSafeCustomCameraFrame(targetUrl);
+          if (!result.ok) {
+            const svg = buildSyntheticCctvSvg({
+              cameraId: 'custom',
+              label: url.searchParams.get('label') || 'Custom Camera',
+              city: url.searchParams.get('city') || 'CUSTOM',
+              status: result.error || 'UNAVAILABLE',
+            });
+            res.writeHead(200, {
+              'Content-Type': 'image/svg+xml; charset=utf-8',
+              'Cache-Control': 'no-store',
+              'X-CCTV-Source': 'synthetic',
+            });
+            res.end(svg);
+            return;
+          }
+          res.writeHead(200, {
+            'Content-Type': result.contentType,
+            'Cache-Control': 'no-store',
+            'X-CCTV-Source': 'upstream-image',
+          });
+          res.end(result.body);
+          return;
+        }
+
+        if (url.pathname === '/nearby') {
+          const result = await searchNearbyPublicCameras({
+            lat: url.searchParams.get('lat'),
+            lon: url.searchParams.get('lon'),
+            radiusKm: url.searchParams.get('radiusKm'),
+          });
+          if (result.ok && Array.isArray(result.cameras)) {
+            for (const cam of result.cameras) {
+              if (cam?.id) discoveredById.set(cam.id, cam);
+            }
+            while (discoveredById.size > 600) {
+              const firstKey = discoveredById.keys().next().value;
+              if (firstKey) discoveredById.delete(firstKey);
+            }
+          }
+          res.writeHead(result.ok ? 200 : 400, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+          });
+          res.end(JSON.stringify(result));
+          return;
+        }
+
         const sources = await getCctvSources();
         const sourceById = new Map(
           sources.map((source) => [source.id, source]),
         );
+        for (const [id, cam] of discoveredById) {
+          if (!sourceById.has(id)) sourceById.set(id, cam);
+        }
 
         if (url.pathname === '/sources') {
           const quebecVideo = quebecBrowserVideoEnabled();
@@ -313,6 +370,9 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
               mountHeightM: source.mountHeightM,
               groundElevationM: source.groundElevationM,
               feedType: normalizeFeedType(source.feedType),
+              category: source.category || '',
+              youtubeId: source.youtubeId || '',
+              embedUrl: source.embedUrl || '',
               hasSnapshot: Boolean(source.snapshotUrl),
               sourceKind:
                 source.sourceKind || (source.url ? 'configured' : 'fallback'),

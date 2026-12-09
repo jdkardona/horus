@@ -23,6 +23,16 @@ export function createState({ services }) {
 
   layerState._recordById = new Map();
 
+  layerState._cameraFilters = {
+    media: 'all',
+    provider: 'all',
+    category: 'all',
+  };
+
+  layerState._customSources = [];
+
+  layerState._recordsRevision = 0;
+
   layerState._coverageEntities = [];
 
   layerState._projectionEntities = [];

@@ -169,6 +169,27 @@ export const KEY_SETUP_KEYS = Object.freeze([
     envVars: Object.freeze(['LL2_API_TOKEN']),
     tier: 'paid',
   }),
+  Object.freeze({
+    id: 'windy-webcams',
+    title: 'WINDY WEBCAMS', // i18n-ignore: provider product name
+    unlocks: msg(
+      'Public webcams worldwide (including Colombia & LatAm) and on-demand area search in the Cameras layer',
+    ),
+    getUrl: 'https://api.windy.com/keys',
+    envVars: Object.freeze(['WINDY_WEBCAMS_API_KEY']),
+    tier: 'free',
+  }),
+  Object.freeze({
+    id: 'youtube-data',
+    title: 'YOUTUBE DATA', // i18n-ignore: provider product name
+    unlocks: msg(
+      'Search geo-tagged YouTube Live webcams around the map center in the Cameras layer',
+    ),
+    getUrl:
+      'https://console.cloud.google.com/apis/library/youtube.googleapis.com',
+    envVars: Object.freeze(['YOUTUBE_API_KEY']),
+    tier: 'free',
+  }),
 ]);
 
 /** Hostnames a Provider Settings request may arrive under or originate from. */
