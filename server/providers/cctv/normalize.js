@@ -649,6 +649,18 @@ export function normalizeSourceItem(item) {
       item.code || String(item.name || '').toUpperCase() || item.id || '',
     ),
     sourceKind: String(item.sourceKind || item.kind || 'configured'),
+    category:
+      typeof item.category === 'string' && item.category.trim()
+        ? item.category.trim().toLowerCase()
+        : '',
+    youtubeId:
+      typeof item.youtubeId === 'string' && item.youtubeId.trim()
+        ? item.youtubeId.trim()
+        : '',
+    embedUrl:
+      typeof item.embedUrl === 'string' && item.embedUrl.trim()
+        ? item.embedUrl.trim()
+        : '',
     // Optional CAL badge input (cctv-v2 design §3b/§9.2, additive-only per the
     // global constraints — nothing else in this file changes): hand-authored
     // file/env catalog entries may declare poseSource:'curated' so the panel

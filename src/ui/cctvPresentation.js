@@ -82,6 +82,12 @@ export function presentCctvPanel(state, enabled) {
         : null,
     stillSuppressed:
       enabled && Boolean(activeCamera?.sourceKind?.startsWith('quebec-')),
+    youtubeEmbedUrl:
+      enabled &&
+      activeCamera?.feedType === 'youtube' &&
+      typeof activeCamera?.embedUrl === 'string'
+        ? activeCamera.embedUrl
+        : '',
     // Which camera the tools and the live video belong to.
     activeCameraId: state?.activeCameraId || '',
     activeCameraLabel: [activeCamera?.city, activeCamera?.name]

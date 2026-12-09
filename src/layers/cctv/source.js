@@ -3,6 +3,10 @@ import {
   FRAME_ENDPOINT,
   MEDIA_ENDPOINT,
 } from './sourcePolicy.js';
+import {
+  normalizeFeedType,
+  youtubeThumbnailUrl,
+} from '../../sources/cctvTypes.js';
 const FRAME_SOURCE_KINDS = new Set([
   'upstream-image',
   'hls-pull',
@@ -18,11 +22,23 @@ function frameUrlFor(
   refreshMs = ACTIVE_FRAME_REFRESH_MS,
   { snapshotOnly = false, liveOnly = false } = {},
 ) {
+  if (normalizeFeedType(camera?.feedType) === 'youtube' && camera?.youtubeId) {
+    return youtubeThumbnailUrl(camera.youtubeId);
+  }
   const cadenceMs = Math.max(
     1000,
     safeNumber(refreshMs, ACTIVE_FRAME_REFRESH_MS),
   );
   const tick = Math.floor(Date.now() / cadenceMs);
+  if (camera?.sourceKind === 'custom' && camera?.customUrl) {
+    const customParams = new URLSearchParams({
+      url: camera.customUrl,
+      label: camera.name,
+      city: camera.city,
+      ts: String(tick),
+    });
+    return `/api/cctv/custom-frame?${customParams.toString()}`;
+  }
   const params = new URLSearchParams({
     label: camera.name,
     city: camera.city,
@@ -38,6 +54,9 @@ function frameUrlFor(
   return `${FRAME_ENDPOINT}/${encodeURIComponent(camera.id)}?${params.toString()}`;
 }
 function mediaUrlFor(camera) {
+  if (camera?.sourceKind === 'custom' && camera?.customUrl) {
+    return camera.customUrl;
+  }
   return `${MEDIA_ENDPOINT}/${encodeURIComponent(camera.id)}?ts=${Math.floor(Date.now() / 15000)}`;
 }
 /** Supply catalog/health records and the existing registered camera URL families. */

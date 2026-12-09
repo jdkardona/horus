@@ -523,7 +523,11 @@
       "src/ui/visualPresets.js",
       "src/ui/vueRuntime.js",
       "src/voice/control.js",
-      "src/voice/resultRows.js"
+      "src/voice/resultRows.js",
+      "src/sources/cctvFilters.js",
+      "src/sources/cctvTypes.js",
+      "src/ui/cctvCustomPrefs.js",
+      "src/ui/views/panels/CustomCamerasManager.vue"
     ],
     "external": ["vue", "pinia", "vue-i18n", "pbf", "@mapbox/vector-tile"]
   },
@@ -810,6 +814,7 @@
       "server/providers/cctv/stream.js",
       "server/providers/cctv/taiwan.js",
       "server/providers/cctv/worldCameras.js",
+      "server/providers/cctv/colombia.js",
       "server/providers/common/geo.js",
       "server/providers/common/http.js",
       "server/providers/common/rate-limit.js",
@@ -823,7 +828,12 @@
       "src/localRequestGate.mjs",
       "src/sources/cctvTypes.js",
       "src/sources/httpBody.js",
-      "src/sources/rateLimit.js"
+      "src/sources/rateLimit.js",
+      "server/providers/cctv/windy.js",
+      "server/providers/cctv/customCatalog.js",
+      "server/providers/cctv/customFrame.js",
+      "server/providers/cctv/nearbySearch.js",
+      "src/sources/cctvFilters.js"
     ],
     "external": []
   },
@@ -4199,7 +4209,9 @@
       "src/render/recession.js",
       "src/render/rendererOf.js",
       "src/styles/sensorWarp.js",
-      "src/styles/styleStages.js"
+      "src/styles/styleStages.js",
+      "src/sources/cctvFilters.js",
+      "src/sources/cctvTypes.js"
     ],
     "external": ["hls.js", "cesium", "pbf", "@mapbox/vector-tile", "kdbush"]
   },
@@ -6561,7 +6573,9 @@
       "src/data/norwayTrainLines.js",
       "src/layers/transit/categories.js",
       "src/layers/transit/controls.js",
-      "src/maps/labelNames.js"
+      "src/maps/labelNames.js",
+      "src/sources/cctvFilters.js",
+      "src/sources/cctvTypes.js"
     ],
     "external": [
       "hls.js",
@@ -7534,7 +7548,9 @@
       "src/data/norwayTrainLines.js",
       "src/layers/transit/categories.js",
       "src/layers/transit/controls.js",
-      "src/maps/labelNames.js"
+      "src/maps/labelNames.js",
+      "src/sources/cctvFilters.js",
+      "src/sources/cctvTypes.js"
     ],
     "external": [
       "hls.js",

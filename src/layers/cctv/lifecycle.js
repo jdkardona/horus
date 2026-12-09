@@ -372,6 +372,9 @@ export function createLifecycle({
 
       layerState._count = layerState._records.length;
       layerState._catalogLoaded = true;
+      if (layerState._customSources?.length) {
+        parts.controls?.methods?.setCustomCameras?.(layerState._customSources);
+      }
       // No camera is picked here: enable() opens on the one nearest the
       // viewer, unless restored params selected one first.
 

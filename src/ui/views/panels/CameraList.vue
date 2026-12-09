@@ -1,19 +1,36 @@
 <script setup>
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { formatNumber, getLocale, t, tn } from '../../../i18n/index.js';
 import { inViewTest, recordMatches } from '../../../data/entityContext.js';
+import {
+  cameraMediaBadge,
+  cameraPackId,
+  isDefaultCameraFilters,
+  matchesCameraFilter,
+} from '../../../sources/cctvFilters.js';
+import {
+  loadCustomCameras,
+  loadDisabledCameraPacks,
+  saveCustomCameras,
+  saveDisabledCameraPacks,
+} from '../../cctvCustomPrefs.js';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { distanceText } from '../../distanceText.js';
 import { inspectorGroundDistance, inspectorScopeLabel } from '../../inspectorSpatialIndex.js';
 import { inspectorScope, useEntityCardStore } from '../../stores/entityCard.js';
 import { usePanelChromeStore } from '../../stores/panelChrome.js';
 import { useCctvStore } from '../../stores/cctv.js';
+import { useProviderSettingsStore } from '../../stores/providerSettings.js';
 import { inspectorFeedLabel } from '../../layerRowState.js';
-import { contextRadiusKm } from '../../contextRadius.js';
+import { contextRadiusKm, setContextRadiusKm } from '../../contextRadius.js';
 import { contextNeedle, contextSearchText } from '../../contextSearch.js';
 import EntityCard from './EntityCard.vue';
 import ContextListCard from '../../kit/ContextListCard.vue';
 import CityFilterChips from './CityFilterChips.vue';
+import CustomCamerasManager from './CustomCamerasManager.vue';
+import UiButton from '../../kit/UiButton.vue';
+import UiIcon from '../../kit/UiIcon.vue';
+import UiSelect from '../../kit/UiSelect.js';
 
 const props = defineProps({
   shown: { type: Boolean, default: false },
@@ -25,6 +42,7 @@ const emit = defineEmits(['has-matches']);
 const store = useEntityCardStore();
 const chrome = usePanelChromeStore();
 const cctvView = useCctvStore();
+const providerSettings = useProviderSettingsStore();
 const layer = computed(() => {
   void store.layerRevision;
   return store.liveLayers().find((row) => row.id === 'cctv');
@@ -102,13 +120,340 @@ const rankedCatalog = computed(() => {
   return where ? ranked(catalog.value.items, fromCentre(where)) : [];
 });
 const selectedCity = ref('');
+const selectedMedia = ref('all'); // 'all' | 'video' | 'image'
+const selectedProvider = ref('all');
+const selectedCategory = ref('all');
+const disabledPacks = ref(loadDisabledCameraPacks());
+const managingCustom = ref(false);
+const customCameras = ref(loadCustomCameras());
+const nearbySearching = ref(false);
+const nearbyStatus = ref('');
+const nearbyNeedsKeys = ref(false);
+const nearbyAreaFilter = ref(null); // { lat, lon, radiusKm, ids: Set<string>, mode: 'found' | 'radius' }
+
+const NEARBY_RADIUS_OPTIONS = Object.freeze([25, 50, 100, 250]);
+
+const nearbyRadiusKm = computed({
+  get() {
+    const raw = Number(contextRadiusKm.value) || 100;
+    return NEARBY_RADIUS_OPTIONS.reduce((best, step) =>
+      Math.abs(step - raw) < Math.abs(best - raw) ? step : best,
+    );
+  },
+  set(next) {
+    const value = Number(next);
+    if (!Number.isFinite(value)) return;
+    setContextRadiusKm(value);
+    if (nearbyAreaFilter.value) {
+      nearbyAreaFilter.value = {
+        ...nearbyAreaFilter.value,
+        radiusKm: value,
+      };
+    }
+  },
+});
+
+function clearNearbyFilter() {
+  nearbyAreaFilter.value = null;
+  nearbyStatus.value = '';
+  nearbyNeedsKeys.value = false;
+}
+
+function toggleNearbyScopeMode() {
+  const active = nearbyAreaFilter.value;
+  if (!active || !active.ids.size) return;
+  nearbyAreaFilter.value = {
+    ...active,
+    mode: active.mode === 'found' ? 'radius' : 'found',
+  };
+}
+
+const PACK_LABELS = Object.freeze({
+  colombia: 'Colombia (SGC & SIATA)',
+  custom: 'Mis Cámaras',
+  windy: 'Windy Webcams',
+  'youtube-live': 'YouTube Live',
+  'custom-catalog': 'Catálogo externo',
+  austin: 'Austin (EE.UU.)',
+  caltrans: 'California (Caltrans)',
+  tfl: 'Londres (TfL)',
+  ontario: 'Ontario 511',
+  fintraffic: 'Finlandia',
+  drivebc: 'British Columbia',
+  ottawa: 'Ottawa',
+  txdot: 'Texas (TxDOT)',
+  tallinn: 'Tallinn',
+  tarktee: 'Estonia (TarkTee)',
+  warendorf: 'Warendorf',
+  nsw: 'Australia (NSW)',
+  calgary: 'Calgary',
+  catalonia: 'Cataluña',
+  iceland: 'Islandia',
+  hk: 'Hong Kong',
+  deldot: 'Delaware (DelDOT)',
+  kingcounty: 'King County',
+  wsdot: 'Washington (WSDOT)',
+  vegvesen: 'Noruega',
+  nyc: 'New York City',
+  toronto: 'Toronto',
+  lithuania: 'Lituania',
+  florida: 'Florida',
+  taiwan: 'Taiwán',
+  houston: 'Houston',
+  quebec: 'Québec 511',
+  'world-cameras': 'World (Oregon / Japón)',
+  a22: 'Italia (A22)',
+});
+
+const loadedPacks = computed(() => {
+  const counts = new Map();
+  for (const camera of catalog.value.items) {
+    const id = cameraPackId(camera);
+    counts.set(id, (counts.get(id) || 0) + 1);
+  }
+  const priority = (id) =>
+    id === 'colombia' ? 0 : id === 'custom' ? 1 : id === 'windy' ? 2 : 3;
+  return [...counts.entries()]
+    .map(([id, count]) => ({
+      id,
+      label: PACK_LABELS[id] || id,
+      count,
+      enabled: !disabledPacks.value.includes(id),
+    }))
+    .sort(
+      (a, b) =>
+        priority(a.id) - priority(b.id) || a.label.localeCompare(b.label),
+    );
+});
+
+const activePackCount = computed(
+  () => loadedPacks.value.filter((p) => p.enabled).length,
+);
+
+function togglePack(packId) {
+  const current = disabledPacks.value;
+  const next = current.includes(packId)
+    ? current.filter((id) => id !== packId)
+    : [...current, packId];
+  disabledPacks.value = next;
+  saveDisabledCameraPacks(next);
+}
+
+function enableAllPacks() {
+  disabledPacks.value = [];
+  saveDisabledCameraPacks([]);
+}
+
+function soloColombiaPacks() {
+  const keep = new Set(['colombia', 'custom', 'windy', 'youtube-live', 'custom-catalog']);
+  const next = loadedPacks.value
+    .map((p) => p.id)
+    .filter((id) => !keep.has(id));
+  disabledPacks.value = next;
+  saveDisabledCameraPacks(next);
+}
+
+async function searchNearbyHere() {
+  const at = center.value;
+  if (!at || nearbySearching.value) return;
+  nearbySearching.value = true;
+  nearbyStatus.value = '';
+  nearbyNeedsKeys.value = false;
+  try {
+    const radiusKm = nearbyRadiusKm.value;
+    const resp = await fetch(
+      `/api/cctv/nearby?lat=${encodeURIComponent(at.lat.toFixed(5))}&lon=${encodeURIComponent(at.lon.toFixed(5))}&radiusKm=${radiusKm}`,
+      { cache: 'no-store' },
+    );
+    const payload = await resp.json().catch(() => null);
+    if (!resp.ok || !payload?.ok) {
+      throw new Error(payload?.error || `HTTP ${resp.status}`);
+    }
+    if (!payload.configured?.windy && !payload.configured?.youtube) {
+      nearbyNeedsKeys.value = true;
+      nearbyStatus.value = t(
+        'Add a free Windy Webcams or YouTube Data key in Provider Settings to search cameras anywhere.',
+      );
+      return;
+    }
+    const found = Array.isArray(payload.cameras) ? payload.cameras : [];
+    const providerErrors = Object.values(payload.errors || {}).filter(Boolean);
+    const windyCount = Number(payload.counts?.windy) || 0;
+    const ytCount = Number(payload.counts?.youtube) || 0;
+    const breakdownParts = [];
+    if (windyCount > 0) {
+      breakdownParts.push(`${formatNumber(windyCount)} Windy`);
+    }
+    if (ytCount > 0) {
+      breakdownParts.push(`${formatNumber(ytCount)} YouTube`);
+    }
+    const breakdown = breakdownParts.length
+      ? ` (${breakdownParts.join(' · ')})`
+      : '';
+
+    if (found.length) {
+      cctv()?.mergeDiscoveredCameras?.(found);
+      selectedCity.value = '';
+      nearbyAreaFilter.value = {
+        lat: at.lat,
+        lon: at.lon,
+        radiusKm,
+        ids: new Set(found.map((cam) => String(cam.id))),
+        mode: 'found',
+      };
+      const summary =
+        t('{count} cameras found within {km} km', {
+          count: formatNumber(found.length),
+          km: formatNumber(radiusKm),
+        }) + breakdown;
+      nearbyStatus.value = providerErrors.length
+        ? `${summary} · ${providerErrors.join(' · ')}`
+        : summary;
+    } else if (providerErrors.length) {
+      nearbyStatus.value = providerErrors.join(' · ');
+    } else {
+      selectedCity.value = '';
+      nearbyAreaFilter.value = {
+        lat: at.lat,
+        lon: at.lon,
+        radiusKm,
+        ids: new Set(),
+        mode: 'radius',
+      };
+      nearbyStatus.value = t('No public cameras found within {km} km', {
+        km: formatNumber(radiusKm),
+      });
+    }
+  } catch (cause) {
+    nearbyStatus.value =
+      cause?.message || t('Could not search cameras in this area');
+  } finally {
+    nearbySearching.value = false;
+  }
+}
+
+function openKeySetup() {
+  providerSettings.controls?.open?.();
+}
+
+const activeCameraFilters = computed(() => ({
+  media: selectedMedia.value,
+  provider: selectedProvider.value,
+  category: selectedCategory.value,
+  disabledPacks: disabledPacks.value,
+}));
+
+const MEDIA_FILTER_OPTIONS = computed(() => [
+  { id: 'all', label: t('All', { context: 'cameras' }) },
+  { id: 'video', label: t('Video') },
+  { id: 'image', label: t('Image') },
+]);
+
+const CATEGORY_FILTER_OPTIONS = computed(() => [
+  { value: 'all', label: t('All categories') },
+  { value: 'traffic', label: t('Traffic & Roads') },
+  { value: 'scenic', label: t('City & Scenic') },
+  { value: 'hazard', label: t('Volcanoes & Weather') },
+  { value: 'custom', label: t('My Cameras') },
+]);
+
+const providerOptions = computed(() => {
+  const collator = new Intl.Collator(getLocale());
+  const names = new Set();
+  for (const camera of catalog.value.items) {
+    const provider = String(camera.provider || '').trim();
+    if (provider) names.add(provider);
+  }
+  if (selectedProvider.value !== 'all') names.add(selectedProvider.value);
+  return [
+    { value: 'all', label: t('All sources') },
+    ...[...names]
+      .sort(collator.compare)
+      .map((name) => ({ value: name, label: name })),
+  ];
+});
+
+const cameraFilterSummary = computed(() => {
+  const prov =
+    providerOptions.value.find((o) => o.value === selectedProvider.value)
+      ?.label ?? t('All sources');
+  const cat =
+    CATEGORY_FILTER_OPTIONS.value.find(
+      (o) => o.value === selectedCategory.value,
+    )?.label ?? t('All categories');
+  return `${prov} · ${cat}`;
+});
+
+const enabledCustomCount = computed(
+  () => customCameras.value.filter((cam) => cam.enabled !== false).length,
+);
+
+function syncCustomCamerasToLayer(list) {
+  try {
+    cctv()?.setCustomCameras?.(list);
+  } catch {
+    // Ignore if layer module doesn't support custom cameras (tests).
+  }
+}
+
+function onCustomCamerasUpdate(nextList) {
+  customCameras.value = nextList;
+  saveCustomCameras(nextList);
+  syncCustomCamerasToLayer(nextList);
+}
+
+onMounted(() => {
+  if (customCameras.value.length) {
+    syncCustomCamerasToLayer(customCameras.value);
+  }
+  if (!isDefaultCameraFilters(activeCameraFilters.value)) {
+    filtersSynced = true;
+    try {
+      cctv()?.setCameraFilters?.(activeCameraFilters.value);
+    } catch {
+      // Ignore in test stubs without setCameraFilters.
+    }
+  }
+});
+
+let filtersSynced = false;
+watch(
+  activeCameraFilters,
+  (next) => {
+    if (!filtersSynced && isDefaultCameraFilters(next)) return;
+    filtersSynced = true;
+    try {
+      cctv()?.setCameraFilters?.(next);
+    } catch {
+      // Ignore in test stubs without setCameraFilters.
+    }
+  },
+  { deep: true },
+);
+
 const cameraCity = (camera) => camera.city?.trim() ?? '';
 const cityChoices = (cameras) => new Set(
   cameras.map(cameraCity).filter((city) => city && city.toLowerCase() !== 'global'),
 );
-const matchesCity = computed(() => {
+const matchesFilters = computed(() => {
   const city = selectedCity.value;
-  return city ? (camera) => cameraCity(camera) === city : null;
+  const filters = activeCameraFilters.value;
+  const hasCameraFilter = !isDefaultCameraFilters(filters);
+  const area = nearbyAreaFilter.value;
+  if (!city && !hasCameraFilter && !area) return null;
+  return (camera) => {
+    if (area) {
+      if (area.mode === 'found') {
+        if (!area.ids.has(String(camera.id))) return false;
+      } else {
+        const dist = greatCircleKm(area, camera);
+        if (!Number.isFinite(dist) || dist > area.radiusKm) return false;
+      }
+    }
+    if (city && cameraCity(camera) !== city) return false;
+    if (hasCameraFilter && !matchesCameraFilter(camera, filters)) return false;
+    return true;
+  };
 });
 const searching = computed(() => Boolean(contextNeedle.value));
 const scoped = computed(() => {
@@ -143,6 +488,7 @@ const scoped = computed(() => {
   };
 });
 const summaryFilter = computed(() => {
+  if (nearbyAreaFilter.value) return null;
   const inView = scoped.value.inViewIds;
   return inView ? (camera) => inView.has(String(camera.id)) : null;
 });
@@ -175,7 +521,26 @@ const cities = computed(() => {
   if (selectedCity.value) choices.add(selectedCity.value);
   return [...choices].sort(new Intl.Collator(getLocale()).compare);
 });
-const listQuery = computed(() => JSON.stringify([contextNeedle.value, selectedCity.value, Boolean(localView.value)]));
+const listQuery = computed(() =>
+  JSON.stringify([
+    contextNeedle.value,
+    selectedCity.value,
+    selectedMedia.value,
+    selectedProvider.value,
+    selectedCategory.value,
+    disabledPacks.value,
+    nearbyAreaFilter.value
+      ? [
+          nearbyAreaFilter.value.mode,
+          nearbyAreaFilter.value.lat.toFixed(3),
+          nearbyAreaFilter.value.lon.toFixed(3),
+          nearbyAreaFilter.value.radiusKm,
+          nearbyAreaFilter.value.ids.size,
+        ]
+      : null,
+    Boolean(localView.value),
+  ]),
+);
 const noMatches = () => t('Nothing matches “{text}”.', { text: contextSearchText.value.trim() });
 const providerOf = (camera) => camera.provider || t('Other');
 const order = shallowRef([]);
@@ -286,7 +651,7 @@ function openCamera(camera) {
     :item-key="(camera) => String(camera.id)"
     :query="listQuery"
     :page-size="5"
-    :filter="matchesCity"
+    :filter="matchesFilters"
     :group-by="providerOf"
     :summary-filter="summaryFilter"
     :return-revision="store.view?.manualInputCount ?? 0"
@@ -297,7 +662,200 @@ function openCamera(camera) {
     @order="order = $event"
     @select="openCamera"
   >
-    <template #filter><CityFilterChips v-model="selectedCity" :cities="cities" /></template>
+    <template #filter>
+      <div class="camera-filters">
+        <div class="camera-filters__bar">
+          <div
+            class="camera-filters__media"
+            role="radiogroup"
+            :aria-label="t('Stream type')"
+          >
+            <button
+              v-for="opt in MEDIA_FILTER_OPTIONS"
+              :key="opt.id"
+              type="button"
+              role="radio"
+              class="camera-filters__chip"
+              :class="{ 'is-active': selectedMedia === opt.id }"
+              :aria-checked="String(selectedMedia === opt.id)"
+              @click="selectedMedia = opt.id"
+            >
+              {{ opt.label }}
+            </button>
+          </div>
+          <div class="camera-filters__actions">
+            <select
+              v-if="center"
+              v-model.number="nearbyRadiusKm"
+              class="camera-filters__radius"
+              :aria-label="t('Search radius')"
+              :title="t('Search radius')"
+            >
+              <option
+                v-for="km in NEARBY_RADIUS_OPTIONS"
+                :key="km"
+                :value="km"
+              >
+                {{ t('{n} km', { n: formatNumber(km) }) }}
+              </option>
+            </select>
+            <UiButton
+              v-if="center"
+              variant="action"
+              size="compact"
+              class="camera-filters__manage-btn"
+              :disabled="nearbySearching"
+              :title="t('Search Windy & YouTube Live cameras near map center')"
+              @click="searchNearbyHere"
+            >
+              <UiIcon name="my_location" :size="null" />
+              {{ nearbySearching ? t('Searching…') : t('Search here') }}
+            </UiButton>
+            <UiButton
+              variant="action"
+              size="compact"
+              class="camera-filters__manage-btn"
+              :class="{ active: managingCustom }"
+              :aria-expanded="String(managingCustom)"
+              :title="t('Manage my public cameras')"
+              @click="managingCustom = !managingCustom"
+            >
+              <UiIcon name="tune" :size="null" />
+              {{
+                enabledCustomCount
+                  ? t('My Cameras ({count})', { count: enabledCustomCount })
+                  : t('My Cameras')
+              }}
+            </UiButton>
+          </div>
+        </div>
+        <div v-if="nearbyStatus" class="camera-filters__notice" role="status">
+          <span class="camera-filters__notice-text">{{ nearbyStatus }}</span>
+          <div class="camera-filters__notice-actions">
+            <UiButton
+              v-if="nearbyAreaFilter && nearbyAreaFilter.ids.size"
+              variant="action"
+              size="compact"
+              class="camera-filters__key-btn"
+              @click="toggleNearbyScopeMode"
+            >
+              {{
+                nearbyAreaFilter.mode === 'found'
+                  ? t('All in {km} km', {
+                      km: formatNumber(nearbyAreaFilter.radiusKm),
+                    })
+                  : t('Found only ({count})', {
+                      count: formatNumber(nearbyAreaFilter.ids.size),
+                    })
+              }}
+            </UiButton>
+            <UiButton
+              v-if="nearbyAreaFilter"
+              variant="action"
+              size="compact"
+              class="camera-filters__key-btn"
+              @click="clearNearbyFilter"
+            >
+              {{ t('Show all') }}
+            </UiButton>
+            <UiButton
+              v-if="nearbyNeedsKeys && providerSettings.controls?.open"
+              variant="action"
+              size="compact"
+              class="camera-filters__key-btn"
+              @click="openKeySetup"
+            >
+              <UiIcon name="bolt" :size="null" />
+              {{ t('Configure keys') }}
+            </UiButton>
+          </div>
+        </div>
+        <details class="camera-filters__more">
+          <summary class="camera-filters__summary">
+            <span class="camera-filters__label">{{ t('Filters') }}</span>
+            <span class="camera-filters__chosen ui-mono" :title="cameraFilterSummary">{{
+              cameraFilterSummary
+            }}</span>
+          </summary>
+          <div class="camera-filters__fields">
+            <UiSelect
+              class="gev-field camera-filters__select"
+              :aria-label="t('Source')"
+              :model-value="selectedProvider"
+              :options="providerOptions"
+              @update:model-value="selectedProvider = $event"
+            />
+            <UiSelect
+              class="gev-field camera-filters__select"
+              :aria-label="t('Category')"
+              :model-value="selectedCategory"
+              :options="CATEGORY_FILTER_OPTIONS"
+              @update:model-value="selectedCategory = $event"
+            />
+            <div v-if="loadedPacks.length > 1" class="camera-packs">
+              <div class="camera-packs__head">
+                <span class="camera-packs__title">
+                  {{
+                    t('Camera packs ({active}/{total})', {
+                      active: activePackCount,
+                      total: loadedPacks.length,
+                    })
+                  }}
+                </span>
+                <div class="camera-packs__quick">
+                  <UiButton
+                    v-if="loadedPacks.some((p) => p.id === 'colombia')"
+                    variant="action"
+                    size="compact"
+                    class="camera-packs__btn"
+                    @click="soloColombiaPacks"
+                  >
+                    {{ t('Colombia only') }}
+                  </UiButton>
+                  <UiButton
+                    v-if="disabledPacks.length"
+                    variant="action"
+                    size="compact"
+                    class="camera-packs__btn"
+                    @click="enableAllPacks"
+                  >
+                    {{ t('Enable all') }}
+                  </UiButton>
+                </div>
+              </div>
+              <ul class="camera-packs__list ui-scroll">
+                <li
+                  v-for="pack in loadedPacks"
+                  :key="pack.id"
+                  class="camera-packs__row"
+                  :class="{ 'is-off': !pack.enabled }"
+                >
+                  <label class="camera-packs__toggle">
+                    <input
+                      type="checkbox"
+                      :checked="pack.enabled"
+                      @change="togglePack(pack.id)"
+                    />
+                    <span class="camera-packs__name">{{ pack.label }}</span>
+                    <span class="camera-packs__count">{{
+                      formatNumber(pack.count)
+                    }}</span>
+                  </label>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </details>
+        <CustomCamerasManager
+          v-if="managingCustom"
+          :cameras="customCameras"
+          :map-center="center"
+          @update:cameras="onCustomCamerasUpdate"
+          @focus="openCamera"
+        />
+      </div>
+      <CityFilterChips v-model="selectedCity" :cities="cities" />
+    </template>
     <!-- The enlarged frame lives over the map, including while another phone sheet is open. -->
     <template #detail="{ close }"><EntityCard v-if="shown || (contextOpen && cctvView.previewPopups.includes(selected ?? held))" embedded :embedded-close="close" /></template>
     <template #row="{ item: camera }">
@@ -306,6 +864,10 @@ function openCamera(camera) {
         <span class="nearby-lists__name" :title="camera.name">{{ camera.name || camera.id }}</span>
         <span v-if="detail(camera)" class="camera-list__detail" :title="detail(camera)">{{ detail(camera) }}</span>
       </span>
+      <span
+        class="camera-list__media-badge"
+        :data-media="cameraMediaBadge(camera).toLowerCase()"
+      >{{ cameraMediaBadge(camera) }}</span>
       <span v-if="Number.isFinite(camera.distanceKm)" class="nearby-lists__meta">{{ distanceText(camera.distanceKm) }}</span>
     </template>
     <template #empty>{{ tn(0, '{n} results', '{n} results', { n: formatNumber(0) }) }}</template>

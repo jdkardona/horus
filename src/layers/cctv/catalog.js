@@ -1,5 +1,10 @@
 import { clamp } from '../../geo/vector.js';
 import { normalizeHeading } from '../../data/headingDegrees.js';
+import { deriveCameraCategory } from '../../sources/cctvFilters.js';
+import {
+  extractYouTubeVideoId,
+  youtubeEmbedUrl,
+} from '../../sources/cctvTypes.js';
 import { CAMERA_SEEDS } from './policy.js';
 import {
   lookupModelSpec,
@@ -223,9 +228,27 @@ export function createCatalog({ state: layerState, services, parts, source }) {
             source.kind ||
             (source.url ? 'configured' : 'seed'),
         ).toLowerCase(),
+        pack: String(source.pack || source.sourceKind || '').toLowerCase(),
         feedType,
         hasSnapshot: source.hasSnapshot === true,
         feedConfigured: typeof source.url === 'string' && !!source.url.trim(),
+        category: deriveCameraCategory({
+          ...source,
+          feedType,
+        }),
+        youtubeId:
+          String(source.youtubeId || '').trim() ||
+          (feedType === 'youtube'
+            ? extractYouTubeVideoId(source.sourceUrl || source.url || '') || ''
+            : ''),
+        embedUrl:
+          String(source.embedUrl || '').trim() ||
+          (feedType === 'youtube'
+            ? youtubeEmbedUrl(
+                source.youtubeId || source.sourceUrl || source.url || '',
+              )
+            : ''),
+        customUrl: String(source.customUrl || '').trim(),
         lat,
         lon,
         headingDeg,

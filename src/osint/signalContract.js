@@ -252,3 +252,36 @@ export function signalFromConflictEvent(event) {
     url: event.url || null,
   });
 }
+
+/** Adapt a CCTV camera record into a canonical `OsintSignal` for Watson RTS/Watchlists. */
+export function signalFromCamera(camera, { nowMs = Date.now() } = {}) {
+  if (!camera || typeof camera !== 'object') return null;
+  const id = cleanText(String(camera.id ?? ''), 120);
+  const title = cleanText(String(camera.name ?? id), 200);
+  if (!id || !title) return null;
+  const feedType = cleanText(String(camera.feedType ?? 'image'), 24) || 'image';
+  const category = cleanText(String(camera.category ?? ''), 24);
+  const provider = cleanText(String(camera.provider ?? 'CCTV'), 80) || 'CCTV';
+  const region = cleanText(String(camera.city ?? ''), 120) || null;
+  return normalizeSignal(
+    {
+      id: `cctv:${id}`,
+      layerId: 'cctv',
+      source: provider,
+      sourceType: 'sensor',
+      kind: 'camera',
+      title,
+      summary: [region, provider, feedType.toUpperCase()]
+        .filter(Boolean)
+        .join(' · '),
+      lat: camera.lat,
+      lon: camera.lon,
+      region,
+      timestamp: nowMs,
+      severity: 2,
+      tags: [category, feedType, provider, region].filter(Boolean),
+      url: camera.sourceUrl || camera.embedUrl || null,
+    },
+    { nowMs },
+  );
+}
