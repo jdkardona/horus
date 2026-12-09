@@ -22,7 +22,7 @@ export function layerPrefsFor(container) {
 
 /** Return an empty default preferences object. */
 export function emptyLayerPanelPrefs() {
-  return { hidden: [], orderByGroup: {} };
+  return { hidden: [], groupOrder: [], orderByGroup: {} };
 }
 
 function defaultStorage() {
@@ -51,6 +51,7 @@ function sanitizeIdList(value) {
 export function normalizeLayerPanelPrefs(raw) {
   if (!raw || typeof raw !== 'object') return emptyLayerPanelPrefs();
   const hidden = sanitizeIdList(raw.hidden);
+  const groupOrder = sanitizeIdList(raw.groupOrder);
   const orderByGroup = {};
   if (raw.orderByGroup && typeof raw.orderByGroup === 'object') {
     for (const [groupKey, ids] of Object.entries(raw.orderByGroup)) {
@@ -59,7 +60,7 @@ export function normalizeLayerPanelPrefs(raw) {
       if (clean.length > 0) orderByGroup[groupKey] = clean;
     }
   }
-  return { hidden, orderByGroup };
+  return { hidden, groupOrder, orderByGroup };
 }
 
 /** Load persisted layer panel preferences safely. */
@@ -90,11 +91,12 @@ export function saveLayerPanelPrefs(prefs, storage = defaultStorage()) {
   }
 }
 
-/** Whether no layers are hidden and no group has a custom order. */
+/** Whether no layers are hidden and neither groups nor layers have custom order. */
 export function isDefaultLayerPanelPrefs(prefs) {
   if (!prefs) return true;
   return (
     (!Array.isArray(prefs.hidden) || prefs.hidden.length === 0) &&
+    (!Array.isArray(prefs.groupOrder) || prefs.groupOrder.length === 0) &&
     (!prefs.orderByGroup || Object.keys(prefs.orderByGroup).length === 0)
   );
 }
@@ -135,8 +137,48 @@ function withGroupOrder(prefs, groupKey, defaultIds, nextOrder) {
   else orderByGroup[groupKey] = nextOrder;
   return {
     hidden: [...(prefs?.hidden || [])],
+    groupOrder: [...(prefs?.groupOrder || [])],
     orderByGroup,
   };
+}
+
+function withGroupsOrder(prefs, defaultGroupKeys, nextGroupOrder) {
+  return {
+    hidden: [...(prefs?.hidden || [])],
+    groupOrder: arraysEqual(nextGroupOrder, defaultGroupKeys)
+      ? []
+      : nextGroupOrder,
+    orderByGroup: { ...(prefs?.orderByGroup || {}) },
+  };
+}
+
+/** Move a group up (-1) or down (+1) in the Data Layers list. */
+export function moveGroupInPanel(prefs, defaultGroupKeys, groupKey, delta) {
+  const step = delta < 0 ? -1 : delta > 0 ? 1 : 0;
+  if (!step) return prefs;
+  const defaults = sanitizeIdList(defaultGroupKeys);
+  const current = resolveGroupOrder(defaults, prefs?.groupOrder);
+  const index = current.indexOf(groupKey);
+  if (index === -1) return prefs;
+  const target = index + step;
+  if (target < 0 || target >= current.length) return prefs;
+  const next = current.slice();
+  [next[index], next[target]] = [next[target], next[index]];
+  return withGroupsOrder(prefs, defaults, next);
+}
+
+/** Move `fromKey` to the position of `toKey` among Data Layers groups. */
+export function reorderGroupInPanel(prefs, defaultGroupKeys, fromKey, toKey) {
+  if (!fromKey || !toKey || fromKey === toKey) return prefs;
+  const defaults = sanitizeIdList(defaultGroupKeys);
+  const current = resolveGroupOrder(defaults, prefs?.groupOrder);
+  const fromIndex = current.indexOf(fromKey);
+  const toIndex = current.indexOf(toKey);
+  if (fromIndex === -1 || toIndex === -1) return prefs;
+  const next = current.slice();
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return withGroupsOrder(prefs, defaults, next);
 }
 
 /** Move a layer up (-1) or down (+1) within its group. */
@@ -180,6 +222,7 @@ export function toggleLayerHidden(prefs, layerId) {
   else hidden.add(layerId);
   return {
     hidden: [...hidden],
+    groupOrder: [...(prefs?.groupOrder || [])],
     orderByGroup: { ...(prefs?.orderByGroup || {}) },
   };
 }
@@ -213,6 +256,7 @@ export function createLayerPrefsController({
     else hidden.delete(layerId);
     commit({
       hidden: [...hidden],
+      groupOrder: prefs.value.groupOrder,
       orderByGroup: prefs.value.orderByGroup,
     });
     if (shouldHide) disableLayerHandler?.(layerId);
@@ -236,6 +280,22 @@ export function createLayerPrefsController({
     );
   }
 
+  function defaultGroupKeys() {
+    return catalogGroups.value.map((item) => item.key);
+  }
+
+  function moveGroup(groupKey, delta) {
+    const keys = defaultGroupKeys();
+    if (keys.length < 2) return;
+    commit(moveGroupInPanel(prefs.value, keys, groupKey, delta));
+  }
+
+  function reorderGroup(fromKey, toKey) {
+    const keys = defaultGroupKeys();
+    if (keys.length < 2) return;
+    commit(reorderGroupInPanel(prefs.value, keys, fromKey, toKey));
+  }
+
   function resetAll() {
     commit(emptyLayerPanelPrefs());
   }
@@ -250,12 +310,15 @@ export function createLayerPrefsController({
     catalogGroups,
     snapshot: () => prefs.value,
     isHidden: (layerId) => prefs.value.hidden.includes(layerId),
+    orderForGroups: (keys) => resolveGroupOrder(keys, prefs.value.groupOrder),
     orderForGroup: (groupKey, defaultIds) =>
       resolveGroupOrder(defaultIds, prefs.value.orderByGroup[groupKey]),
     toggleHidden,
     setLayerHidden,
     moveLayer,
     reorderLayer,
+    moveGroup,
+    reorderGroup,
     resetAll,
     publishCatalog,
     onChange: (listener) => watch(prefs, listener, { flush: 'sync' }),

@@ -736,7 +736,14 @@ export class LayerPanel {
       });
     };
 
-    for (const [group, groupLayers] of groupedEntries) {
+    const orderedGroupKeys = this._prefs?.orderForGroups
+      ? this._prefs.orderForGroups(groupedEntries.map(([group]) => group))
+      : groupedEntries.map(([group]) => group);
+    const orderedGroupedEntries = orderedGroupKeys
+      .map((group) => [group, groupedMain.get(group)])
+      .filter(([, groupLayers]) => Array.isArray(groupLayers));
+
+    for (const [group, groupLayers] of orderedGroupedEntries) {
       const byId = new Map(groupLayers.map((layer) => [layer.id, layer]));
       const orderedIds = this._prefs
         ? this._prefs.orderForGroup(

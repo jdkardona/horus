@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { formatNumber, t, tn } from '../../i18n/index.js';
 import ContextListCard from '../kit/ContextListCard.vue';
 import UiButton from '../kit/UiButton.vue';
@@ -49,7 +49,7 @@ const sections = computed(() => {
   const list = rssFirst.value
     ? [
         { id: 'rss', label: t('RSS & Social') },
-        { id: 'conflicts', label: t('Conflicts') },
+        { id: 'conflicts', label: t('Events') },
       ]
     : [
         { id: 'conflicts', label: t('Conflicts') },
@@ -145,16 +145,17 @@ const areaHead = computed(() => {
 });
 // The shown section's list: Local's, else the Conflicts feed.
 const list = computed(() => (local.value ? props.view.inView : props.view));
-const listKey = computed(() =>
-  JSON.stringify([
+const listKey = computed(() => {
+  if (!props.view) return '';
+  return JSON.stringify([
     filters.value.section,
     filters.value.hotspot,
     filters.value.minSeverity,
     filters.value.category,
     props.view.windowHours,
-    local.value ? props.view.inView.area : null,
-  ]),
-);
+    local.value ? props.view.inView?.area : null,
+  ]);
+});
 const listState = computed(() => {
   const { items, loading, error, key } = list.value;
   if ((local.value && !props.view.inView.active) || key) return 'empty';
@@ -195,11 +196,25 @@ function choose(item) {
   else props.onParams({ reportId: item.id, focus: true, fromNewsList: true });
 }
 const clear = () => props.onParams({ clear: true });
+
+const readoutRef = ref(null);
+const listCardRef = ref(null);
+function resetEventsScroll() {
+  void nextTick(() => {
+    const scroller = readoutRef.value?.querySelector(
+      '[data-list-card="news"] > .nearby-lists__layer > ul',
+    );
+    if (scroller) scroller.scrollTop = 0;
+  });
+}
+watch(() => listCardRef.value?.shownPage?.page, resetEventsScroll);
+watch(listKey, resetEventsScroll);
 </script>
 
 <template>
   <section
     v-if="view"
+    ref="readoutRef"
     class="news-readout"
     :aria-label="
       tn(
@@ -229,58 +244,62 @@ const clear = () => props.onParams({ clear: true });
       :on-params="onParams"
     />
     <template v-else>
-      <div
-        v-if="!local"
-        class="news-readout__chips"
-        role="group"
-        :aria-label="t('Hotspots')"
-      >
-        <RailChips
-          :chips="chips"
-          :on-select="(chip) => setFilter('hotspot', chip.id)"
-        />
-      </div>
-      <details class="news-readout__filters">
-        <summary class="news-readout__filters-summary">
-          <span class="news-readout__filters-label">{{ t('Filters') }}</span>
-          <span class="news-readout__chosen ui-mono" :title="chosen">{{
-            chosen
-          }}</span>
-        </summary>
-        <div class="news-readout__filter-fields">
-          <UiSelect
-            v-if="windowOptions.length > 1"
-            class="gev-field news-filter news-readout__window-choice"
-            :aria-label="t('Time window')"
-            :model-value="String(view.windowHours)"
-            :options="windowOptions"
-            @update:model-value="chooseWindow(Number($event))"
-          />
-          <UiSelect
-            v-if="!local"
-            class="gev-field news-filter"
-            :aria-label="t('Severity')"
-            :model-value="String(filters.minSeverity ?? 2)"
-            :options="severityOptions"
-            @update:model-value="setFilter('minSeverity', Number($event))"
-          />
-          <UiSelect
-            class="gev-field news-filter"
-            :aria-label="t('Category')"
-            :model-value="filters.category ?? 'all'"
-            :options="categoryOptions"
-            @update:model-value="setFilter('category', $event)"
+      <div class="news-readout__sticky-head">
+        <div
+          v-if="!local"
+          class="news-readout__chips"
+          role="group"
+          :aria-label="t('Hotspots')"
+        >
+          <RailChips
+            :chips="chips"
+            :on-select="(chip) => setFilter('hotspot', chip.id)"
           />
         </div>
-      </details>
+        <details class="news-readout__filters">
+          <summary class="news-readout__filters-summary">
+            <span class="news-readout__filters-label">{{ t('Filters') }}</span>
+            <span class="news-readout__chosen ui-mono" :title="chosen">{{
+              chosen
+            }}</span>
+          </summary>
+          <div class="news-readout__filter-fields">
+            <UiSelect
+              v-if="windowOptions.length > 1"
+              class="gev-field news-filter news-readout__window-choice"
+              :aria-label="t('Time window')"
+              :model-value="String(view.windowHours)"
+              :options="windowOptions"
+              @update:model-value="chooseWindow(Number($event))"
+            />
+            <UiSelect
+              v-if="!local"
+              class="gev-field news-filter"
+              :aria-label="t('Severity')"
+              :model-value="String(filters.minSeverity ?? 2)"
+              :options="severityOptions"
+              @update:model-value="setFilter('minSeverity', Number($event))"
+            />
+            <UiSelect
+              class="gev-field news-filter"
+              :aria-label="t('Category')"
+              :model-value="filters.category ?? 'all'"
+              :options="categoryOptions"
+              @update:model-value="setFilter('category', $event)"
+            />
+          </div>
+        </details>
+      </div>
 
       <ContextListCard
         id="news"
+        ref="listCardRef"
         :title="local ? t('Local') : t('Latest', { context: 'news list' })"
         icon="newspaper"
         :tone="list.loading ? 'loading' : list.error ? 'stale' : 'nominal'"
         :query="listKey"
         :items="list.items"
+        :page-size="rssFirst ? 10 : 5"
         :state="listState"
         :group-by="(item) => item.category"
         :row-button="false"

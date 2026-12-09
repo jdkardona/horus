@@ -17,16 +17,54 @@ const closeBtn = useTemplateRef('closeBtn');
 
 const drag = ref(null);
 const dragOver = ref(null);
+const groupDrag = ref(null);
+const groupDragOver = ref(null);
 
 const onOpened = () => closeBtn.value?.$el?.focus?.();
 const onClosed = () => {
   drag.value = null;
   dragOver.value = null;
+  groupDrag.value = null;
+  groupDragOver.value = null;
   const dialog = root.value?.element;
   const active = document.activeElement;
   if (!active || active === document.body || dialog?.contains(active))
     document.getElementById('layer-prefs-btn')?.focus();
 };
+
+function onGroupDragStart(event, groupKey) {
+  groupDrag.value = groupKey;
+  groupDragOver.value = null;
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', `group:${groupKey}`);
+  }
+}
+
+function onGroupDragOver(event, groupKey) {
+  if (!groupDrag.value) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+  groupDragOver.value = groupDrag.value === groupKey ? null : groupKey;
+}
+
+function onGroupDragLeave(groupKey) {
+  if (groupDragOver.value === groupKey) groupDragOver.value = null;
+}
+
+function onGroupDrop(event, groupKey) {
+  if (!groupDrag.value) return;
+  event.preventDefault();
+  const fromKey = groupDrag.value;
+  groupDrag.value = null;
+  groupDragOver.value = null;
+  if (fromKey && fromKey !== groupKey) store.reorderGroup(fromKey, groupKey);
+}
+
+function onGroupDragEnd() {
+  groupDrag.value = null;
+  groupDragOver.value = null;
+}
 
 function onDragStart(event, groupKey, id) {
   drag.value = { groupKey, id };
@@ -100,7 +138,7 @@ function onDragEnd() {
       <p id="layer-prefs-intro" class="layer-prefs-intro">
         {{
           t(
-            'Hide layers or reorder them within each group. Changes apply immediately.',
+            'Hide layers or reorder groups and layers. Changes apply immediately.',
           )
         }}
       </p>
@@ -126,21 +164,65 @@ function onDragEnd() {
 
       <div class="layer-prefs-groups ui-scroll">
         <section
-          v-for="group in orderedGroups"
+          v-for="(group, groupIndex) in orderedGroups"
           :key="group.key"
           class="layer-prefs-group"
+          :class="{
+            'is-dragging': groupDrag === group.key,
+            'is-drop-target': groupDragOver === group.key,
+          }"
           :data-group="group.key"
+          @dragover="onGroupDragOver($event, group.key)"
+          @dragleave="onGroupDragLeave(group.key)"
+          @drop="onGroupDrop($event, group.key)"
         >
-          <header class="layer-prefs-group-head">
-            <h3 class="layer-prefs-group-title">{{ group.label }}</h3>
-            <span class="layer-prefs-group-count">
-              {{
-                t('{visible}/{total} visible', {
-                  visible: group.visibleCount,
-                  total: group.totalCount,
-                })
-              }}
+          <header
+            class="layer-prefs-group-head"
+            :draggable="orderedGroups.length > 1 ? 'true' : undefined"
+            @dragstart="onGroupDragStart($event, group.key)"
+            @dragend="onGroupDragEnd"
+          >
+            <span class="layer-prefs-group-lead">
+              <span
+                v-if="orderedGroups.length > 1"
+                class="layer-prefs-grip"
+                aria-hidden="true"
+                >⋮⋮</span
+              >
+              <h3 class="layer-prefs-group-title">{{ group.label }}</h3>
             </span>
+            <div class="layer-prefs-group-actions">
+              <span class="layer-prefs-group-count">
+                {{
+                  t('{visible}/{total} visible', {
+                    visible: group.visibleCount,
+                    total: group.totalCount,
+                  })
+                }}
+              </span>
+              <UiButton
+                v-if="orderedGroups.length > 1"
+                class="layer-prefs-icon-btn"
+                data-action="move-group-up"
+                :disabled="groupIndex === 0"
+                :aria-label="t('Move group {name} up', { name: group.label })"
+                :title="t('Move group up')"
+                @click="store.moveGroup(group.key, -1)"
+              >
+                <UiIcon name="arrow_upward" :size="null" />
+              </UiButton>
+              <UiButton
+                v-if="orderedGroups.length > 1"
+                class="layer-prefs-icon-btn"
+                data-action="move-group-down"
+                :disabled="groupIndex === orderedGroups.length - 1"
+                :aria-label="t('Move group {name} down', { name: group.label })"
+                :title="t('Move group down')"
+                @click="store.moveGroup(group.key, 1)"
+              >
+                <UiIcon name="arrow_downward" :size="null" />
+              </UiButton>
+            </div>
           </header>
 
           <ul class="layer-prefs-list">

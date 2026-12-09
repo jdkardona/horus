@@ -102,6 +102,17 @@
   border-radius: 10px;
   background: rgba(8, 10, 16, 0.42);
   padding: 8px 10px;
+  transition:
+    border-color var(--transition-fast),
+    opacity var(--transition-fast);
+}
+
+.layer-prefs-group.is-dragging {
+  opacity: 0.45;
+}
+
+.layer-prefs-group.is-drop-target {
+  border-color: var(--accent);
 }
 
 .layer-prefs-group-head {
@@ -110,6 +121,21 @@
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 6px;
+  cursor: grab;
+}
+
+.layer-prefs-group-lead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.layer-prefs-group-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .layer-prefs-group-title {

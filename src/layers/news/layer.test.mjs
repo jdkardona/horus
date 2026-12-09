@@ -1245,6 +1245,39 @@ test("a country's own news is one badge with a count, not markers piled on its c
   assert.ok(ids().includes('news:report:own-1~0'));
 });
 
+test('clicking a country badge opens and cycles its country-level events in place', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const anchor = {
+    lat: 23.6,
+    lon: -102.5,
+    place: 'Mexico',
+    precision: 'country',
+    mappable: true,
+  };
+  const { layer, click } = fixture(t, {
+    height: 1_000_000,
+    source: {
+      getFeed: async () => ({
+        reports: [
+          report('mx-1', { pins: [anchor] }),
+          report('mx-2', { pins: [anchor] }),
+        ],
+        nextBefore: null,
+      }),
+    },
+  });
+  layer.enable();
+  await layer.update();
+  await flush();
+  click({ set: 'news:1:icons', id: 'news:country:Mexico', surface: false });
+  await flush();
+  assert.equal(layer.getRowControls().feed.filters.section, 'conflicts');
+  assert.equal(layer.getRowControls().feed.selected?.id, 'mx-1');
+  click({ set: 'news:1:icons', id: 'news:country:Mexico', surface: false });
+  await flush();
+  assert.equal(layer.getRowControls().feed.selected?.id, 'mx-2');
+});
+
 test("a country badge is painted at the scene's pixel ratio, not the device's", async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   // A canvas that paints nothing and names its size in its data URL.

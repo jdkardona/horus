@@ -190,6 +190,22 @@ export const NEWS_CATEGORIES = Object.freeze({
     label: msg('Protest'),
     icon: 'M2.5 6.2 V9.8 H5 L12.5 13.2 V2.8 L5 6.2 Z',
   },
+  'force-posture': {
+    label: msg('Force posture'),
+    icon: 'M8 1.5 L14 4.5 V8.5 C14 11.6 11.2 13.8 8 14.8 C4.8 13.8 2 11.6 2 8.5 V4.5 Z M8 5 L9.3 7.6 L12 8 L10 9.8 L10.5 12.5 L8 11.2 L5.5 12.5 L6 9.8 L4 8 L6.7 7.6 Z',
+  },
+  sanctions: {
+    label: msg('Sanctions'),
+    icon: 'M8 2 A6 6 0 1 0 8.01 2 Z M3.8 3.8 L12.2 12.2',
+  },
+  coercion: {
+    label: msg('Coercion'),
+    icon: 'M5 7 V5 A3 3 0 0 1 11 5 V7 M3.5 7 H12.5 V14 H3.5 Z',
+  },
+  cyber: {
+    label: msg('Cyberattack'),
+    icon: 'M3 4 H13 V11 H3 Z M6 13.5 H10 M8 11 V13.5 M6 6.5 L8 8.5 L10 6.5',
+  },
   political: {
     label: msg('Political'),
     icon: 'M2 14 H14 M2.5 5.5 H13.5 M8 1.8 L14 4.8 H2 Z M4.2 6.5 V12 M8 6.5 V12 M11.8 6.5 V12',

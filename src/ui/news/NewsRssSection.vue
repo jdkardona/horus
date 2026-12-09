@@ -14,8 +14,11 @@ import {
 } from '../../osint/signalContract.js';
 import { normalizeNewsRssFeed } from '../../osint/newsRssCatalog.js';
 import {
+  loadNewsRssExcludes,
   loadNewsRssFeeds,
+  parseNewsRssExcludes,
   resetNewsRssFeeds,
+  saveNewsRssExcludes,
   saveNewsRssFeeds,
 } from '../newsRssPrefs.js';
 import UiButton from '../kit/UiButton.vue';
@@ -44,6 +47,13 @@ const query = ref('');
 const activeQuery = ref('');
 const maxAgeHours = ref(DEFAULT_SIGNAL_MAX_AGE_HOURS);
 const managing = ref(false);
+const selectedSeverities = ref([]); // empty = All severities
+const excludeInput = ref(loadNewsRssExcludes());
+const excludeTerms = computed(() => parseNewsRssExcludes(excludeInput.value));
+
+watch(excludeInput, (value) => {
+  saveNewsRssExcludes(value);
+});
 
 // Selection + Geographic zone radius state (matches Horus ContextRadius slider)
 const selectedId = ref(null);
@@ -124,6 +134,18 @@ const SEVERITY_LEGEND = Object.freeze([
   { level: 2, color: SEVERITY_COLORS[2], label: SEVERITY_LABELS[2] },
 ]);
 
+function toggleSeverity(level) {
+  const current = selectedSeverities.value;
+  const next = current.includes(level)
+    ? current.filter((item) => item !== level)
+    : [...current, level];
+  selectedSeverities.value = next.length >= SEVERITY_LEGEND.length ? [] : next;
+}
+
+function clearSeverities() {
+  selectedSeverities.value = [];
+}
+
 const enabledCount = computed(
   () => feeds.value.filter((feed) => feed.enabled).length,
 );
@@ -145,10 +167,12 @@ const filteredSignals = computed(() => {
   return signals.value.filter((signal) =>
     matchesSignalQuery(signal, {
       query: localFilter,
+      excludeTerms: excludeTerms.value,
       maxAgeMs,
       nowMs,
       center: zoneFilterActive.value ? zoneCenter.value : null,
       radiusKm: zoneFilterActive.value ? zoneRadiusKm.value : null,
+      severities: selectedSeverities.value,
     }),
   );
 });
@@ -240,7 +264,16 @@ watch(filteredSignals, () => {
 });
 
 watch(
-  [query, activeQuery, maxAgeHours, zoneCenter, zoneRadiusKm, zoneFilterActive],
+  [
+    query,
+    activeQuery,
+    maxAgeHours,
+    zoneCenter,
+    zoneRadiusKm,
+    zoneFilterActive,
+    selectedSeverities,
+    excludeTerms,
+  ],
   () => {
     page.value = 1;
   },
@@ -773,11 +806,35 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div class="news-rss__legend" :aria-label="t('Severity')">
-        <span
+      <div
+        class="news-rss__legend"
+        role="group"
+        :aria-label="t('Filter by severity')"
+      >
+        <button
+          type="button"
+          class="news-rss__legend-btn"
+          :class="{ 'is-active': selectedSeverities.length === 0 }"
+          :aria-pressed="String(selectedSeverities.length === 0)"
+          :title="t('Show all severities')"
+          @click="clearSeverities"
+        >
+          {{ t('All', { context: 'severities' }) }}
+        </button>
+        <button
           v-for="entry in SEVERITY_LEGEND"
           :key="entry.level"
-          class="news-rss__legend-item"
+          type="button"
+          class="news-rss__legend-btn"
+          :class="{
+            'is-active': selectedSeverities.includes(entry.level),
+            'is-dim':
+              selectedSeverities.length > 0 &&
+              !selectedSeverities.includes(entry.level),
+          }"
+          :style="{ '--legend-color': entry.color }"
+          :aria-pressed="String(selectedSeverities.includes(entry.level))"
+          @click="toggleSeverity(entry.level)"
         >
           <span
             class="news-rss__legend-dot"
@@ -785,7 +842,7 @@ onBeforeUnmount(() => {
             aria-hidden="true"
           />
           <span>{{ t(entry.label) }}</span>
-        </span>
+        </button>
       </div>
     </div>
 
@@ -956,6 +1013,20 @@ onBeforeUnmount(() => {
             {{ formError }}
           </p>
         </form>
+
+        <div class="news-rss__exclude-box">
+          <label class="news-rss__manager-title" for="news-rss-exclude-input">
+            {{ t('Exclude keywords (comma-separated)') }}
+          </label>
+          <input
+            id="news-rss-exclude-input"
+            v-model="excludeInput"
+            class="gev-field news-rss__input"
+            type="text"
+            autocomplete="off"
+            :placeholder="t('e.g. soccer, sports, horoscope')"
+          />
+        </div>
       </div>
 
       <p v-if="error" class="news-rss__error" role="alert">{{ error }}</p>

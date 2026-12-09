@@ -9,7 +9,10 @@ import {
 } from './newsRssCatalog.js';
 import {
   NEWS_RSS_FEEDS_STORAGE_KEY,
+  loadNewsRssExcludes,
   loadNewsRssFeeds,
+  parseNewsRssExcludes,
+  saveNewsRssExcludes,
 } from '../ui/newsRssPrefs.js';
 import {
   DEFAULT_SIGNAL_MAX_AGE_HOURS,
@@ -143,6 +146,40 @@ describe('osint/signalContract', () => {
     assert.equal(
       matchesSignalQuery(bogotaRecent, { minSeverity: 4, nowMs }),
       false,
+    );
+    // Multi-select severity filter
+    assert.equal(
+      matchesSignalQuery(caliRecent, { severities: [5, 4], nowMs }),
+      true,
+    );
+    assert.equal(
+      matchesSignalQuery(bogotaRecent, { severities: [5, 4], nowMs }),
+      false,
+    );
+    // Accent-insensitive keyword exclusion filter
+    const sportsSignal = normalizeSignal(
+      {
+        id: 'sig-sports',
+        layerId: 'news-rss',
+        title: 'Resultado del partido de fútbol en la Liga BetPlay',
+        publishedAt: '2026-12-08T09:00:00Z',
+        severity: 2,
+      },
+      { nowMs },
+    );
+    assert.equal(
+      matchesSignalQuery(sportsSignal, {
+        excludeTerms: ['futbol', 'horoscopo'],
+        nowMs,
+      }),
+      false,
+    );
+    assert.equal(
+      matchesSignalQuery(caliRecent, {
+        excludeTerms: ['futbol', 'horoscopo'],
+        nowMs,
+      }),
+      true,
     );
   });
 
@@ -293,5 +330,14 @@ describe('osint/newsRssCatalog', () => {
     const loaded = loadNewsRssFeeds(fakeStorage);
     assert.equal(loaded[0].type, 'google-news');
     assert.match(loaded[0].url, /news\.google\.com\/rss\/search/);
+
+    assert.deepEqual(
+      parseNewsRssExcludes('fútbol, Liga BetPlay; farándula\nhoróscopo'),
+      ['fútbol', 'Liga BetPlay', 'farándula', 'horóscopo'],
+    );
+    saveNewsRssExcludes('fútbol, deportes', fakeStorage);
+    assert.equal(loadNewsRssExcludes(fakeStorage), 'fútbol, deportes');
+    saveNewsRssExcludes('   ', fakeStorage);
+    assert.equal(loadNewsRssExcludes(fakeStorage), '');
   });
 });

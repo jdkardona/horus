@@ -5,6 +5,7 @@ import {
 } from '../osint/newsRssCatalog.js';
 
 export const NEWS_RSS_FEEDS_STORAGE_KEY = 'horus.newsRssFeeds.v1';
+export const NEWS_RSS_EXCLUDES_STORAGE_KEY = 'horus.newsRssExcludes.v1';
 
 const BROKEN_BUILTIN_URLS = new Set([
   'https://www.elespectador.com/arc/outboundfeeds/rss/category/judicial/',
@@ -73,4 +74,32 @@ export function resetNewsRssFeeds(storage = defaultStorage()) {
     // Ignore storage failures.
   }
   return defaultNewsRssFeeds();
+}
+
+export function loadNewsRssExcludes(storage = defaultStorage()) {
+  if (!storage || typeof storage.getItem !== 'function') return '';
+  try {
+    const raw = storage.getItem(NEWS_RSS_EXCLUDES_STORAGE_KEY);
+    return typeof raw === 'string' ? raw : '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveNewsRssExcludes(text, storage = defaultStorage()) {
+  if (!storage || typeof storage.setItem !== 'function') return;
+  try {
+    const clean = String(text ?? '').slice(0, 400);
+    if (!clean.trim()) storage.removeItem?.(NEWS_RSS_EXCLUDES_STORAGE_KEY);
+    else storage.setItem(NEWS_RSS_EXCLUDES_STORAGE_KEY, clean);
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
+export function parseNewsRssExcludes(text) {
+  return String(text ?? '')
+    .split(/[,;\n]+/)
+    .map((term) => term.trim())
+    .filter(Boolean);
 }

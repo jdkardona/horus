@@ -164,17 +164,24 @@ export function matchesSignalQuery(
   signal,
   {
     query = '',
+    excludeTerms = [],
     maxAgeMs = DEFAULT_SIGNAL_MAX_AGE_MS,
     nowMs = Date.now(),
     center = null,
     radiusKm = null,
     kinds = null,
     minSeverity = 1,
+    severities = null,
   } = {},
 ) {
   if (!signal) return false;
   if (Number.isFinite(minSeverity) && signal.severity < minSeverity)
     return false;
+  if (Array.isArray(severities) && severities.length > 0) {
+    const level = signal.severity <= 2 ? 2 : signal.severity;
+    if (!severities.includes(signal.severity) && !severities.includes(level))
+      return false;
+  }
   if (Array.isArray(kinds) && kinds.length > 0 && !kinds.includes(signal.kind))
     return false;
   if (Number.isFinite(maxAgeMs) && maxAgeMs > 0) {
@@ -194,11 +201,17 @@ export function matchesSignalQuery(
     )
       return false;
   }
+  const haystack =
+    signal.text || normalizeSearchText(`${signal.title} ${signal.summary}`);
+  if (Array.isArray(excludeTerms) && excludeTerms.length > 0) {
+    for (const rawTerm of excludeTerms) {
+      const term = normalizeSearchText(rawTerm);
+      if (term && haystack.includes(term)) return false;
+    }
+  }
   const normalizedQuery = normalizeSearchText(query);
   if (normalizedQuery) {
     const terms = normalizedQuery.split(' ').filter(Boolean);
-    const haystack =
-      signal.text || normalizeSearchText(`${signal.title} ${signal.summary}`);
     if (!terms.every((term) => haystack.includes(term))) return false;
   }
   return true;

@@ -5155,5 +5155,19 @@
   "Full article": "Noticia completa",
   "This link redirects through Google News. Click Full article to read the original source.": "Este enlace pasa por Google News. Pulsa Noticia completa para leer el medio original.",
   "This publisher restricts full preview. Click Full article to read the original page.": "Este medio restringe la vista previa completa. Pulsa Noticia completa para leer la página original.",
-  "Showing RSS summary. Click Full article to read the original page.": "Mostrando el resumen RSS. Pulsa Noticia completa para leer la página original."
+  "Showing RSS summary. Click Full article to read the original page.": "Mostrando el resumen RSS. Pulsa Noticia completa para leer la página original.",
+  "Hide layers or reorder groups and layers. Changes apply immediately.": "Oculta capas o reordena los grupos y las capas. Los cambios se aplican al instante.",
+  "Move group {name} up": "Subir grupo {name}",
+  "Move group up": "Subir grupo",
+  "Move group {name} down": "Bajar grupo {name}",
+  "Move group down": "Bajar grupo",
+  "Force posture": "Despliegue de fuerza",
+  "Sanctions": "Sanciones",
+  "Coercion": "Coerción",
+  "Cyberattack": "Ciberataque",
+  "Filter by severity": "Filtrar por gravedad",
+  "Show all severities": "Mostrar todas las gravedades",
+  "severities|All": "Todas",
+  "Exclude keywords (comma-separated)": "Excluir palabras clave (separadas por coma)",
+  "e.g. soccer, sports, horoscope": "ej. fútbol, deportes, farándula, horóscopo"
 }

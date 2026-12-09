@@ -1,17 +1,18 @@
-// GDELT 2.0 events for the Conflicts section, from the 15-minute export
+// GDELT 2.0 events for the Events section, from the 15-minute export
 // files (data.gdeltproject.org, plain downloads; no key, and not the
 // rate-limited search API). Each export is one zipped tab-separated table of
 // machine-coded events, each placed by GDELT with a point and a place type.
 //
-// A story counts when GDELT coded physical violence in it (CAMEO roots 18
-// assault, 19 fight, 20 mass violence); its place is read from all its
-// placed events (choosePlace). GDELT's actor fields are machine-coded and
-// often wrong, so no report says who did what: a report is the story (its
-// article, and the copies other outlets ran under the same address words).
-// The events carry no headline: a story's title is its page title from the
-// GKG export of the same quarter hour (read for the newest hours only, it
-// runs to 6 MB), else the words of its address. All of it is rules over
-// GDELT's own fields; nothing reads the articles.
+// A story counts when GDELT coded high-signal OSINT conflict/pressure events
+// (CAMEO roots 14 protest, 15 force posture, 16 sanctions/diplomatic break,
+// 17 coercion/crackdown/cyberattack, 18 assault, 19 fight, 20 mass violence);
+// its place is read from all its placed events (choosePlace). GDELT's actor
+// fields are machine-coded and often wrong, so no report says who did what:
+// a report is the story (its article, and the copies other outlets ran under
+// the same address words). The events carry no headline: a story's title is
+// its page title from the GKG export of the same quarter hour (read for the
+// newest hours only, it runs to 6 MB), else the words of its address. All of
+// it is rules over GDELT's own fields; nothing reads the articles.
 
 import { promisify } from 'node:util';
 import { inflateRaw } from 'node:zlib';
@@ -59,7 +60,18 @@ const EVENTS = [
   [/^20/, 'casualties', 'Mass violence reported'],
   [/^19/, 'ground', 'Fighting reported'],
   [/^18/, 'other', 'Violence reported'],
+  // Coercion (17): cyberattacks, arrests, seizures, curfews, crackdown.
+  [/^176/, 'cyber', 'Cyberattack reported'],
+  [/^17/, 'coercion', 'Coercion reported'],
+  // Reduce relations (16): sanctions, embargoes, expulsions, border closures.
+  [/^16/, 'sanctions', 'Sanctions or diplomatic break reported'],
+  // Exhibit force posture (15): military/police alerts & deployments.
+  [/^15/, 'force-posture', 'Force deployment reported'],
+  // Protests (14): demonstrations, strikes, riots, blockades.
+  [/^14/, 'protest', 'Protest reported'],
 ];
+const MATERIAL_CONFLICT_ROOTS = new Set(['15', '16', '17', '18', '19', '20']);
+const EXTENDED_EVENT_ROOTS = new Set(['14', '15', '16', '17']);
 const eventKind = (code) =>
   EVENTS.find(([pattern]) => pattern.test(code)) || EVENTS.at(-1);
 
@@ -196,8 +208,11 @@ export function parseEvents(table) {
   for (const line of table.split('\n')) {
     const f = line.split('\t');
     if (f.length < 61) continue;
+    const root = f[COL.rootCode];
+    const quad = f[COL.quadClass];
     const violent =
-      f[COL.quadClass] === '4' && ['18', '19', '20'].includes(f[COL.rootCode]);
+      (quad === '4' && MATERIAL_CONFLICT_ROOTS.has(root)) ||
+      (root === '14' && (quad === '3' || quad === '4'));
     const precision = PRECISION[f[COL.geoType]];
     const lat = Number(f[COL.lat]);
     const lon = Number(f[COL.lon]);
@@ -428,16 +443,39 @@ export function eventReports(events, { titleOf = () => null } = {}) {
     // for Local) until a page title comes in.
     const read = own ? categorizeText({ title: own }) : null;
     const tags = read?.tags || [];
-    const relevance = read
+    const baseRelevance = read
       ? relevanceOf({ category: read.category, tags, title: own })
       : 'minor';
+    const isExtendedEvent = EXTENDED_EVENT_ROOTS.has(
+      String(lead.code || '').slice(0, 2),
+    );
+    const extendedMatch =
+      Boolean(read && read.category !== 'other') && isExtendedEvent;
+    const relevance =
+      baseRelevance === 'minor' && extendedMatch ? 'related' : baseRelevance;
     const category = !read
       ? eventCategory
-      : read.category !== 'other'
-        ? read.category
-        : relevance === 'minor'
-          ? 'other'
-          : eventCategory;
+      : isExtendedEvent &&
+          relevance !== 'minor' &&
+          ['other', 'political', 'alert', 'infrastructure'].includes(
+            read.category,
+          )
+        ? eventCategory
+        : read.category !== 'other'
+          ? read.category
+          : relevance === 'minor'
+            ? 'other'
+            : eventCategory;
+    const extendedSeverityFloor =
+      extendedMatch &&
+      (String(lead.code || '').startsWith('145') ||
+        String(lead.code || '').startsWith('15') ||
+        String(lead.code || '').startsWith('176') ||
+        ['protest', 'force-posture', 'sanctions', 'coercion', 'cyber'].includes(
+          category,
+        ))
+        ? 2
+        : 1;
     const publisher = new URL(url).hostname.replace(/^www\./, '');
     const geo = ({ lat, lon, place, precision }) => ({
       lat,
@@ -459,7 +497,7 @@ export function eventReports(events, { titleOf = () => null } = {}) {
       category,
       relevance,
       severity: Math.max(
-        1,
+        extendedSeverityFloor,
         severityByRules({ category, tags, title: own || '' }),
       ),
       severityBy: 'rules',

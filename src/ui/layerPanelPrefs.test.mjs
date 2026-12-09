@@ -34,11 +34,13 @@ test('layerPanelPrefs persists, recovers from invalid JSON, and clears storage o
 
   const custom = {
     hidden: ['flights', 'flights'],
+    groupOrder: ['Events', 'Movement', 'Events'],
     orderByGroup: { Movement: ['military', 'flights'] },
   };
   saveLayerPanelPrefs(custom, storage);
   assert.deepEqual(loadLayerPanelPrefs(storage), {
     hidden: ['flights'],
+    groupOrder: ['Events', 'Movement'],
     orderByGroup: { Movement: ['military', 'flights'] },
   });
   assert.equal(isDefaultLayerPanelPrefs(loadLayerPanelPrefs(storage)), false);
@@ -207,6 +209,21 @@ test('LayerPanel hides layers, reorders within each group, disables active hidde
     'flights',
     'earthquakes',
   ]);
+
+  // Reorder groups: move Events above Movement.
+  store.moveGroup('Events', -1);
+  await nextTick();
+  assert.deepEqual(visibleGroups(), ['group:Events', 'group:Movement']);
+  assert.deepEqual(visibleIds(), [
+    'earthquakes',
+    'satellites',
+    'military',
+    'flights',
+  ]);
+  // Move Events back down to restore default group order.
+  store.moveGroup('Events', 1);
+  await nextTick();
+  assert.deepEqual(visibleGroups(), ['group:Movement', 'group:Events']);
 
   // Hide the sole layer in Events -> group heading disappears too.
   store.toggleHidden('earthquakes');

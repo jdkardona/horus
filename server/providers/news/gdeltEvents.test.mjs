@@ -37,23 +37,36 @@ test('the day is 96 exports, one each quarter hour, newest first', () => {
   );
 });
 
-test('a story with physical violence is kept with all its placed events', () => {
+test('stories with tracked CAMEO 14-20 events are kept with all their placed events', () => {
   const rows = [
     eventRow({ id: 1, code: '195', url: ARTICLE }),
     eventRow({ id: 2, code: '183', url: ARTICLE }),
     eventRow({ id: 3, code: '2001', url: ARTICLE }),
-    // Not physical, but of the same story: kept to place it by.
+    // Tracked extended CAMEO groups (14 protest, 15 force posture, 16 sanctions, 17 coercion).
     eventRow({ id: 4, code: '150', url: ARTICLE }),
-    eventRow({ id: 7, code: '190', quad: '3', url: ARTICLE }),
-    // A story with no violence in it is left out.
+    eventRow({
+      id: 14,
+      code: '141',
+      quad: '3',
+      url: 'https://x.example/thousands-march-in-downtown-protest-against-fuel-prices',
+    }),
     eventRow({
       id: 5,
       code: '163',
-      url: 'https://x.example/talks-resume-in-geneva-today-officials',
+      url: 'https://x.example/new-trade-sanctions-imposed-after-border-closure',
     }),
     eventRow({
       id: 6,
-      code: '173',
+      code: '176',
+      url: 'https://x.example/major-cyberattack-hits-regional-power-grid',
+    }),
+    // Non-material quadClass for 190 stays non-matching, kept only as context for ARTICLE.
+    eventRow({ id: 7, code: '190', quad: '3', url: ARTICLE }),
+    // Non-tracked CAMEO root (04 consult / 01 statement) is left out.
+    eventRow({
+      id: 15,
+      code: '040',
+      quad: '1',
       url: 'https://x.example/talks-resume-in-geneva-today-officials',
     }),
     // Unplaced, at 0,0, or without a link.
@@ -69,7 +82,10 @@ test('a story with physical violence is kept with all its placed events', () => 
       ['1', true],
       ['2', true],
       ['3', true],
-      ['4', false],
+      ['4', true],
+      ['14', true],
+      ['5', true],
+      ['6', true],
       ['7', false],
     ],
   );

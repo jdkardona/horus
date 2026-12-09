@@ -13,30 +13,40 @@ export const useLayerPrefsStore = defineStore('horus-layer-prefs', () => {
   const owner = shallowRef(null);
 
   const orderedGroups = computed(() => {
-    const { hidden, orderByGroup } = controller.prefs.value;
+    const { hidden, groupOrder, orderByGroup } = controller.prefs.value;
     const hiddenSet = new Set(hidden);
-    return controller.catalogGroups.value.map((group) => {
-      const byId = new Map(group.items.map((item) => [item.id, item]));
-      const orderedIds = resolveGroupOrder(
-        group.items.map((item) => item.id),
-        orderByGroup[group.key],
-      );
-      const items = orderedIds
-        .map((id) => byId.get(id))
-        .filter(Boolean)
-        .map((item) => ({
-          ...item,
-          hidden: hiddenSet.has(item.id),
-        }));
-      const visibleCount = items.filter((item) => !item.hidden).length;
-      return {
-        key: group.key,
-        label: group.label,
-        items,
-        visibleCount,
-        totalCount: items.length,
-      };
-    });
+    const groupsByKey = new Map(
+      controller.catalogGroups.value.map((group) => [group.key, group]),
+    );
+    const orderedKeys = resolveGroupOrder(
+      controller.catalogGroups.value.map((group) => group.key),
+      groupOrder,
+    );
+    return orderedKeys
+      .map((key) => groupsByKey.get(key))
+      .filter(Boolean)
+      .map((group) => {
+        const byId = new Map(group.items.map((item) => [item.id, item]));
+        const orderedIds = resolveGroupOrder(
+          group.items.map((item) => item.id),
+          orderByGroup[group.key],
+        );
+        const items = orderedIds
+          .map((id) => byId.get(id))
+          .filter(Boolean)
+          .map((item) => ({
+            ...item,
+            hidden: hiddenSet.has(item.id),
+          }));
+        const visibleCount = items.filter((item) => !item.hidden).length;
+        return {
+          key: group.key,
+          label: group.label,
+          items,
+          visibleCount,
+          totalCount: items.length,
+        };
+      });
   });
 
   const hiddenCount = computed(() => {
@@ -84,6 +94,8 @@ export const useLayerPrefsStore = defineStore('horus-layer-prefs', () => {
     setLayerHidden: controller.setLayerHidden,
     moveLayer: controller.moveLayer,
     reorderLayer: controller.reorderLayer,
+    moveGroup: controller.moveGroup,
+    reorderGroup: controller.reorderGroup,
     resetAll: controller.resetAll,
     attachControls,
   };

@@ -282,8 +282,9 @@ export function createNewsLayer({
   let rssOpenRequest = null;
   let shownDetail = null;
   let cullTargets = [];
-  // The country badges drawn, by key: a click opens that country's news.
+  // The country badges drawn, by key: a click opens or cycles that country's events.
   let countryBadges = new Map();
+  let countryBadgeReports = new Map();
   const contextEntities = new Map();
   // What the context store asks of a record's source: whether it shows.
   const contextSource = {
@@ -671,6 +672,15 @@ export function createNewsLayer({
   // number of reports, in place of that many markers piled there.
   function renderCountryBadges(list, drawn, labels) {
     countryBadges = new Map();
+    countryBadgeReports = new Map();
+    for (const report of drawn) {
+      if (!onMap(report) || !countryOnly(report)) continue;
+      const { lat, lon, place } = report.pins[0];
+      const key = place || `${lat.toFixed(1)},${lon.toFixed(1)}`;
+      const ids = countryBadgeReports.get(key);
+      if (ids) ids.push(report.id);
+      else countryBadgeReports.set(key, [report.id]);
+    }
     const groups = countryGroups(
       drawn.filter((r) => r.id !== selectedId && onMap(r)),
     );
@@ -1580,10 +1590,18 @@ export function createNewsLayer({
         return;
       }
       if (typeof id === 'string' && id.startsWith(COUNTRY_PREFIX)) {
-        // The country's news is the Local list with the view over it.
-        const group = countryBadges.get(id.slice(COUNTRY_PREFIX.length));
+        // Open or cycle through this country's country-level events directly
+        // without switching out of the Events tab.
+        const key = id.slice(COUNTRY_PREFIX.length);
+        const group = countryBadges.get(key);
         if (!group) return;
-        layer.setParams({ filters: { section: 'local' } });
+        const reportIds = countryBadgeReports.get(key) ?? [];
+        if (reportIds.length) {
+          const currentIdx = reportIds.indexOf(selectedId);
+          const nextId = reportIds[(currentIdx + 1) % reportIds.length];
+          layer.setParams({ reportId: nextId, focus: true });
+          return;
+        }
         focusAround(group.lon, group.lat);
         return;
       }
